@@ -1,0 +1,10 @@
+.DS_Store
+.DS_Store?
+._*
+*.log
+node_modules/
+dist/
+dist-ssr/
+.vite/
+.screenshots/
+*.local
