@@ -432,13 +432,11 @@ export function SchedulePage() {
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
-              onClick={() => {
-                setAutoScope(unscheduledMatches.length > 0 ? "unscheduled" : "reset");
-                setAutoOpen(true);
-              }}
+              variant="outline"
+              onClick={() => toast.info("已导出赛程表（Excel + A4 打印版 PDF）")}
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              一键自动排期
+              <Download className="h-3.5 w-3.5" />
+              导出赛程
             </Button>
             <Button size="sm" variant="outline" onClick={() => setShiftOpen(true)}>
               <CalendarArrowUp className="h-3.5 w-3.5" />
@@ -446,11 +444,13 @@ export function SchedulePage() {
             </Button>
             <Button
               size="sm"
-              variant="outline"
-              onClick={() => toast.info("已导出赛程表（Excel + A4 打印版 PDF）")}
+              onClick={() => {
+                setAutoScope(unscheduledMatches.length > 0 ? "unscheduled" : "reset");
+                setAutoOpen(true);
+              }}
             >
-              <Download className="h-3.5 w-3.5" />
-              导出赛程
+              <Sparkles className="h-3.5 w-3.5" />
+              一键自动排期
             </Button>
           </div>
         </CardContent>

@@ -303,7 +303,7 @@ export const matches: MatchItem[] = [
   { id: "m7", disciplineId: "d2", stageId: "s6", stage: "淘汰赛", round: "8 进 4", code: "G", home: "四4", away: "四3", date: "11-25", time: "16:50", venue: "东场地", status: "scheduled" },
   { id: "m8", disciplineId: "d2", stageId: "s6", stage: "淘汰赛", round: "8 进 4", code: "H", home: "四1", away: "四2", date: "11-25", time: "16:50", venue: "西场地", status: "scheduled" },
   { id: "m9", disciplineId: "d3", stageId: "s3", stage: "淘汰赛", round: "7 进 4", code: "J", home: "五7", away: "五6", date: "11-26", time: "11:20", venue: "东场地", status: "scheduled" },
-  { id: "m10", disciplineId: "d3", stageId: "s3", stage: "淘汰赛", round: "7 进 4", code: "K", home: "五3", away: "轮空", date: "11-26", time: "11:20", venue: "西场地", status: "locked" },
+  { id: "m10", disciplineId: "d3", stageId: "s3", stage: "淘汰赛", round: "7 进 4", code: "K", home: "五3", away: "轮空", status: "locked" },
   { id: "m11", disciplineId: "d3", stageId: "s3", stage: "淘汰赛", round: "7 进 4", code: "L", home: "五1", away: "五2", date: "11-26", time: "16:50", venue: "东场地", status: "scheduled" },
   { id: "m12", disciplineId: "d3", stageId: "s3", stage: "淘汰赛", round: "7 进 4", code: "M", home: "五5", away: "五4", date: "11-26", time: "16:50", venue: "西场地", status: "scheduled" },
   { id: "m13", disciplineId: "d1", stageId: "s2", stage: "淘汰赛", round: "8 进 4", code: "N", home: "三1", away: "三7", date: "11-27", time: "11:20", venue: "东场地", status: "scheduled" },

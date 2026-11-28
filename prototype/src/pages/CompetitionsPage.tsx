@@ -94,7 +94,6 @@ export function CompetitionsPage() {
           </div>
           <Button
             size="sm"
-            variant="outline"
             onClick={() => {
               setGrades(["二年级"]);
               setGender("混合");
