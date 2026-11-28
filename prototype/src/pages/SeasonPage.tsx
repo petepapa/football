@@ -1,7 +1,6 @@
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, CalendarClock, ImagePlus, MapPin, Pencil, ShieldBan, SlidersHorizontal } from "lucide-react";
-import { ResourcePoolDialog } from "@/components/layout/ResourcePoolDialog";
+import { ArrowRight, CalendarClock, ImagePlus, MapPin, Pencil, ShieldBan } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,11 +15,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { season } from "@/lib/data";
-import { usePrototypeState } from "@/lib/prototypeStore";
+import { formatBlackoutRange, usePrototypeState } from "@/lib/prototypeStore";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-
-const WEEKDAYS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
 const COVER_THEMES = [
   { label: "绿茵深青", bg: "from-emerald-900 via-emerald-700 to-emerald-500" },
@@ -28,38 +25,10 @@ const COVER_THEMES = [
   { label: "夜战灯光", bg: "from-slate-900 via-emerald-900 to-teal-700" },
 ];
 
-function formatWeekdays(days: string[]) {
-  if (days.length === 0) return "未设置";
-  const sorted = WEEKDAYS.filter((d) => days.includes(d));
-  const parts: string[] = [];
-  let run: string[] = [];
-  const flush = () => {
-    if (run.length === 0) return;
-    parts.push(run.length >= 3 ? `${run[0]}至${run[run.length - 1]}` : run.join("、"));
-    run = [];
-  };
-  sorted.forEach((d) => {
-    if (run.length === 0) {
-      run = [d];
-      return;
-    }
-    const prevIndex = WEEKDAYS.indexOf(run[run.length - 1]);
-    if (WEEKDAYS.indexOf(d) === prevIndex + 1) {
-      run.push(d);
-      return;
-    }
-    flush();
-    run = [d];
-  });
-  flush();
-  return parts.join("、");
-}
-
 export function SeasonPage() {
   const navigate = useNavigate();
-  const { venues, timeSlots, blackouts } = usePrototypeState();
+  const { venues, timeSlots, blackouts, regularWeekdays } = usePrototypeState();
   const [editOpen, setEditOpen] = React.useState(false);
-  const [resourceOpen, setResourceOpen] = React.useState(false);
   const [coverIdx, setCoverIdx] = React.useState(0);
 
   const initial = {
@@ -69,7 +38,6 @@ export function SeasonPage() {
     end: season.end,
     school: season.school,
     signature: season.school,
-    days: WEEKDAYS.slice(0, 5),
   };
   const [info, setInfo] = React.useState(initial);
   const [draft, setDraft] = React.useState(initial);
@@ -79,7 +47,7 @@ export function SeasonPage() {
     setEditOpen(true);
   };
   const saveEdit = () => {
-    setInfo({ ...draft, days: WEEKDAYS.filter((d) => draft.days.includes(d)) });
+    setInfo(draft);
     setEditOpen(false);
     toast.success("赛事资料已更新");
   };
@@ -102,7 +70,7 @@ export function SeasonPage() {
               ["起止日期", `${info.start} 至 ${info.end}`],
               ["主办学校", info.school],
               ["学校名称（落款）", info.signature],
-              ["默认比赛日", formatWeekdays(info.days)],
+              ["常规比赛日", regularWeekdays.length === 5 ? "周一至周五" : regularWeekdays.join("、")],
             ].map(([k, v]) => (
               <div key={k}>
                 <div className="text-[11px] text-muted-foreground">{k}</div>
@@ -145,25 +113,19 @@ export function SeasonPage() {
         </CardContent>
       </Card>
 
-      {/* 轻量资源摘要：建赛不强迫配置，排期时也可就地调整 */}
+      {/* 轻量摘要：直达独立的「场地与时段」页 */}
       <Card className="surface">
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-4">
           <div>
-            <CardTitle>赛季共享资源（已预设默认值）</CardTitle>
+            <CardTitle>赛季场地与时段（全设项共享）</CardTitle>
             <p className="mt-1 text-[11.5px] text-muted-foreground">
-              建赛阶段无需逐项维护，也可在「赛程排期」页右上角随排随改。
+              已预设默认场地与时段，排赛程前可前往独立的「场地与时段」页细化管理。
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => setResourceOpen(true)}>
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              调整场地与时段
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => navigate("/schedule")}>
-              前往赛程排期
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Button>
-          </div>
+          <Button size="sm" variant="outline" onClick={() => navigate("/resources")}>
+            管理场地与时段
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Button>
         </CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-3">
           <div className="rounded-lg border p-3.5">
@@ -172,12 +134,12 @@ export function SeasonPage() {
                 <MapPin className="h-3.5 w-3.5 text-primary" />
                 可用场地
               </span>
-              <Badge variant="secondary">{venues.length} 块</Badge>
+              <Badge variant="secondary">{venues.filter((v) => v.status === "可用").length} 块</Badge>
             </div>
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               {venues.map((v) => (
                 <Badge key={v.id} variant="outline" className="text-[11px] font-normal">
-                  {v.name} · {v.type}
+                  {v.name}（{v.supportedFormats.join("/")}）
                 </Badge>
               ))}
             </div>
@@ -187,14 +149,14 @@ export function SeasonPage() {
             <div className="flex items-center justify-between text-[12px] font-medium">
               <span className="flex items-center gap-1.5">
                 <CalendarClock className="h-3.5 w-3.5 text-primary" />
-                可比赛时段
+                开放时段
               </span>
               <Badge variant="secondary">{timeSlots.length} 个</Badge>
             </div>
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               {timeSlots.map((s) => (
                 <Badge key={s.id} variant="outline" className="text-[11px] font-normal">
-                  {s.name} {s.time}
+                  {s.name} {s.startTime}–{s.endTime}
                 </Badge>
               ))}
             </div>
@@ -204,14 +166,14 @@ export function SeasonPage() {
             <div className="flex items-center justify-between text-[12px] font-medium">
               <span className="flex items-center gap-1.5">
                 <ShieldBan className="h-3.5 w-3.5 text-amber-600" />
-                禁赛日
+                特殊禁赛日
               </span>
               <Badge variant="warning">{blackouts.length} 处</Badge>
             </div>
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               {blackouts.map((b) => (
                 <Badge key={b.id} variant="outline" className="text-[11px] font-normal">
-                  {b.range}
+                  {formatBlackoutRange(b)}
                 </Badge>
               ))}
             </div>
@@ -223,7 +185,7 @@ export function SeasonPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>编辑赛事资料</DialogTitle>
-            <DialogDescription>保存后立即生效；已生成的秩序册需要重新生成。</DialogDescription>
+            <DialogDescription>保存后立即生效。</DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
             <div className="grid gap-1.5">
@@ -252,35 +214,6 @@ export function SeasonPage() {
               <Label>学校名称（落款）</Label>
               <Input value={draft.signature} onChange={(e) => setDraft({ ...draft, signature: e.target.value })} />
             </div>
-            <div className="grid gap-1.5">
-              <Label>默认比赛日</Label>
-              <div className="flex flex-wrap gap-1.5">
-                {WEEKDAYS.map((d) => {
-                  const on = draft.days.includes(d);
-                  return (
-                    <button
-                      key={d}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() =>
-                        setDraft({
-                          ...draft,
-                          days: on ? draft.days.filter((x) => x !== d) : [...draft.days, d],
-                        })
-                      }
-                      className={cn(
-                        "rounded-md border px-2.5 py-1 text-[11.5px] transition-colors",
-                        on
-                          ? "border-primary/40 bg-primary/10 font-medium text-primary"
-                          : "border-border text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {d}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditOpen(false)}>
@@ -290,8 +223,6 @@ export function SeasonPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      <ResourcePoolDialog open={resourceOpen} onOpenChange={setResourceOpen} />
     </div>
   );
 }

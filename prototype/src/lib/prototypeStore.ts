@@ -1,12 +1,9 @@
 import * as React from "react";
 import {
-  blackouts as initialBlackouts,
   disciplines as initialDisciplines,
   entries as initialEntries,
   matches as initialMatches,
   rosterOf,
-  timeSlots as initialTimeSlots,
-  venues as initialVenues,
   type Discipline,
   type Entry,
   type MatchItem,
@@ -28,25 +25,50 @@ export interface HandbookExportRecord {
   note: string;
 }
 
+/** 严谨场地模型：支持多选兼容人制 */
 export interface VenueItem {
   id: string;
   name: string;
-  type: string;
-  note: string;
-  status: string;
+  supportedFormats: string[];
+  status: "可用" | "停用";
+  note?: string;
 }
 
+/** 严谨时段模型：结构化起止时间 + 显式绑定适用星期与开放场地 */
 export interface TimeSlotItem {
   id: string;
   name: string;
-  time: string;
-  note: string;
+  startTime: string;
+  endTime: string;
+  weekdays: string[];
+  venueIds: string[];
 }
 
+/** 严谨禁赛日模型：仅存特殊例外日期区间，与常规每周比赛日解耦 */
 export interface BlackoutItem {
   id: string;
-  range: string;
+  startDate: string;
+  endDate: string;
   reason: string;
+}
+
+export function calcDurationMinutes(startTime: string, endTime: string): number {
+  const [sh, sm] = startTime.split(":").map(Number);
+  const [eh, em] = endTime.split(":").map(Number);
+  if ([sh, sm, eh, em].some((n) => Number.isNaN(n))) return 0;
+  return Math.max(0, eh * 60 + em - (sh * 60 + sm));
+}
+
+export function formatBlackoutRange(b: BlackoutItem): string {
+  return b.startDate === b.endDate ? b.startDate : `${b.startDate} 至 ${b.endDate}`;
+}
+
+export function isDateInBlackout(dateShort: string, b: BlackoutItem): boolean {
+  const norm = (s: string) => (s.length === 10 ? s.slice(5) : s);
+  const d = norm(dateShort);
+  const start = norm(b.startDate);
+  const end = norm(b.endDate);
+  return d >= start && d <= end;
 }
 
 interface PrototypeState {
@@ -56,6 +78,7 @@ interface PrototypeState {
   rosterLogs: Record<string, RosterLogItem[]>;
   matchSchedules: Record<string, { date?: string; time?: string; venue?: string }>;
   handbookExports: HandbookExportRecord[];
+  regularWeekdays: string[];
   venues: VenueItem[];
   timeSlots: TimeSlotItem[];
   blackouts: BlackoutItem[];
@@ -73,6 +96,34 @@ const initialHandbookExports: HandbookExportRecord[] = [
   { id: "h1", fileName: "三年级秩序册_1115_1005.docx", time: "11-15 10:05", scope: "设项：三年级", format: "Word", note: "资料齐全" },
 ];
 
+const initialRigorousVenues: VenueItem[] = [
+  { id: "east", name: "东场地", supportedFormats: ["五人制", "七人制"], status: "可用", note: "靠近教学楼东侧" },
+  { id: "west", name: "西场地", supportedFormats: ["五人制"], status: "可用", note: "西侧笼式球场" },
+];
+
+const initialRigorousSlots: TimeSlotItem[] = [
+  {
+    id: "noon",
+    name: "午间时段",
+    startTime: "11:20",
+    endTime: "11:45",
+    weekdays: ["周一", "周二", "周三", "周四", "周五"],
+    venueIds: ["east", "west"],
+  },
+  {
+    id: "evening",
+    name: "放学后时段",
+    startTime: "16:50",
+    endTime: "17:15",
+    weekdays: ["周一", "周二", "周三", "周四", "周五"],
+    venueIds: ["east", "west"],
+  },
+];
+
+const initialRigorousBlackouts: BlackoutItem[] = [
+  { id: "b1", startDate: "2026-12-05", endDate: "2026-12-05", reason: "校级教研活动" },
+];
+
 let state: PrototypeState = {
   disciplines: initialDisciplines.map((d) => ({
     ...d,
@@ -81,16 +132,16 @@ let state: PrototypeState = {
   })),
   entries: initialEntries.map((e, idx) => ({
     ...e,
-    // 班级联赛中教练为选填，模拟部分班级未填教练
     coach: idx % 3 === 0 ? "" : e.coach,
   })),
   rosters: {},
   rosterLogs: {},
   matchSchedules: {},
   handbookExports: initialHandbookExports,
-  venues: initialVenues.map((v) => ({ ...v })),
-  timeSlots: initialTimeSlots.map((s) => ({ ...s })),
-  blackouts: initialBlackouts.map((b) => ({ ...b })),
+  regularWeekdays: ["周一", "周二", "周三", "周四", "周五"],
+  venues: initialRigorousVenues,
+  timeSlots: initialRigorousSlots,
+  blackouts: initialRigorousBlackouts,
 };
 
 const listeners = new Set<() => void>();
@@ -153,7 +204,7 @@ export function addDiscipline(payload: {
   format: string;
 }): Discipline {
   const id = `d${state.disciplines.length + 1}`;
-  const created: Discipline & { allowMulti?: boolean } = {
+  const created: Discipline & { allowMulti?: boolean; registrationClosed?: boolean } = {
     id,
     name: payload.name,
     grades: payload.grades,
@@ -166,6 +217,7 @@ export function addDiscipline(payload: {
     lockedTeams: 0,
     matches: 0,
     allowMulti: false,
+    registrationClosed: false,
   };
   state = { ...state, disciplines: [...state.disciplines, created] };
   emit();
@@ -174,7 +226,7 @@ export function addDiscipline(payload: {
 
 export function updateDiscipline(
   disciplineId: string,
-  patch: Partial<Discipline & { allowMulti?: boolean }>
+  patch: Partial<Discipline & { allowMulti?: boolean; registrationClosed?: boolean }>
 ) {
   state = {
     ...state,
@@ -342,24 +394,6 @@ export function importStudentsToRoster(entryId: string, students: Student[]) {
   emit();
 }
 
-export function setEntryLockState(entryId: string, locked: boolean, note?: string) {
-  const entry = state.entries.find((e) => e.id === entryId);
-  if (!entry) return;
-  state = {
-    ...state,
-    entries: state.entries.map((e) =>
-      e.id === entryId ? { ...e, rosterStatus: locked ? "locked" : "reviewing" } : e
-    ),
-  };
-  pushLog(
-    entryId,
-    "王老师",
-    locked ? `锁定本队名单${note ? `（${note}）` : ""}` : `解锁名单以便调整${note ? `，原因：${note}` : ""}`
-  );
-  syncDisciplineCounts(entry.disciplineId);
-  emit();
-}
-
 export function updateMatchSchedule(
   matchId: string,
   schedule: { date?: string; time?: string; venue?: string }
@@ -420,7 +454,12 @@ export function toggleDisciplineRegistration(disciplineId: string, closed: boole
   emit();
 }
 
-// 赛季共享资源池操作（供「赛程排期」抽屉与「赛事资料」共用）
+// 赛季共享「场地与时段」操作（修改不删除已排比赛，由排期页冲突检查标出异常）
+export function setRegularWeekdays(days: string[]) {
+  state = { ...state, regularWeekdays: days };
+  emit();
+}
+
 export function upsertVenue(venue: VenueItem) {
   const exists = state.venues.some((v) => v.id === venue.id);
   state = {
@@ -435,6 +474,14 @@ export function upsertTimeSlot(slot: TimeSlotItem) {
   state = {
     ...state,
     timeSlots: exists ? state.timeSlots.map((s) => (s.id === slot.id ? slot : s)) : [...state.timeSlots, slot],
+  };
+  emit();
+}
+
+export function removeTimeSlot(id: string) {
+  state = {
+    ...state,
+    timeSlots: state.timeSlots.filter((s) => s.id !== id),
   };
   emit();
 }

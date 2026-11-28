@@ -7,6 +7,7 @@ import {
   ClipboardList,
   LayoutDashboard,
   ListChecks,
+  MapPin,
   Network,
   Settings2,
   Trophy,
@@ -25,19 +26,21 @@ export type PageId =
   | "entries"
   | "stages"
   | "bracket"
+  | "resources"
   | "schedule"
   | "registration"
   | "handbook";
 
 export const pageMeta: Record<PageId, { title: string; subtitle: string; path: string }> = {
   dashboard: { title: "工作台", subtitle: "赛前总览与待办", path: "/dashboard" },
-  season: { title: "赛事资料", subtitle: "赛季基本信息与封面（场地与时段可在排期时就地管理）", path: "/season" },
+  season: { title: "赛事资料", subtitle: "赛季基本信息与封面", path: "/season" },
   competitions: { title: "比赛设项", subtitle: "赛事容器与设项列表", path: "/competitions" },
   discipline: { title: "设项配置", subtitle: "年级、性别、人制与竞赛规则", path: "/discipline" },
   entries: { title: "参赛球队", subtitle: "勾选班级生成参赛球队、指定领队与种子", path: "/entries" },
   stages: { title: "阶段与编排", subtitle: "建阶段生成比赛骨架，再抽签落位或确认对阵", path: "/stages" },
   bracket: { title: "对阵图", subtitle: "按轮次层级查看对阵、签位与赛程时间", path: "/bracket" },
-  schedule: { title: "赛程排期", subtitle: "比赛日、时段、场地排期与冲突校验", path: "/schedule" },
+  resources: { title: "场地与时段", subtitle: "统一设置可用场地、开放时段、常规比赛日与特殊禁赛日（赛季共享）", path: "/resources" },
+  schedule: { title: "赛程排期", subtitle: "一键自动排期、单场调场与按日批量顺延", path: "/schedule" },
   registration: { title: "报名管理", subtitle: "三种录入方式、领队分发催报与设项报名截止", path: "/registration" },
   handbook: { title: "秩序册", subtitle: "开赛前最终产物 · 设项 / 赛季两级导出", path: "/handbook" },
 };
@@ -61,6 +64,7 @@ const navGroups: { label: string; items: { id: PageId; label: string; icon: Reac
     items: [
       { id: "stages", label: "阶段与编排", icon: ListChecks },
       { id: "bracket", label: "对阵图", icon: Network },
+      { id: "resources", label: "场地与时段", icon: MapPin },
       { id: "schedule", label: "赛程排期", icon: CalendarRange },
     ],
   },

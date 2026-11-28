@@ -11,6 +11,7 @@ import { DocsPage } from "@/pages/DocsPage";
 import { EntriesPage } from "@/pages/EntriesPage";
 import { HandbookPage } from "@/pages/HandbookPage";
 import { RegistrationPage } from "@/pages/RegistrationPage";
+import { ResourcesPage } from "@/pages/ResourcesPage";
 import { SchedulePage } from "@/pages/SchedulePage";
 import { SeasonPage } from "@/pages/SeasonPage";
 import { StagesPage } from "@/pages/StagesPage";
@@ -32,6 +33,7 @@ export default function App() {
               <Route path="/entries/:disciplineId?" element={<EntriesPage />} />
               <Route path="/stages/:disciplineId?" element={<StagesPage />} />
               <Route path="/bracket/:disciplineId?" element={<BracketPage />} />
+              <Route path="/resources" element={<ResourcesPage />} />
               <Route path="/schedule" element={<SchedulePage />} />
               <Route path="/registration" element={<RegistrationPage />} />
               <Route path="/roster/:entryId?" element={<Navigate to="/registration" replace />} />
