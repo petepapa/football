@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowLeftRight, ArrowRight, ChevronRight, Plus, RefreshCw, Trash2, Trophy } from "lucide-react";
+import { AlertTriangle, ArrowRight, ChevronRight, Pencil, Plus, RefreshCw, Trash2, Trophy } from "lucide-react";
 import { DisciplineSwitcher } from "@/components/layout/DisciplineSwitcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import {
 import { Input, Select } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { disciplines, entries, matches, stages, type StageFormat, type StageItem } from "@/lib/data";
-import { clearDraw, commitDraw, useDrawState } from "@/lib/drawStore";
+import { commitDraw, useDrawState } from "@/lib/drawStore";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -58,16 +58,15 @@ export function StagesPage() {
   const [advanceCount, setAdvanceCount] = React.useState("3");
   const [crossGroup, setCrossGroup] = React.useState("交叉对阵");
   const [scope, setScope] = React.useState("本设项全部球队");
-  const [slotStageId, setSlotStageId] = React.useState<string | null>(null);
   const [drawStageId, setDrawStageId] = React.useState<string | null>(null);
   const [drawMethod, setDrawMethod] = React.useState<"auto" | "manual">("auto");
   const [drawSlots, setDrawSlots] = React.useState<Record<string, string>>({});
   const [seedOrder, setSeedOrder] = React.useState<string[]>([]);
   const [rrOrder, setRrOrder] = React.useState<Record<string, string>>({});
   const [stageItems, setStageItems] = React.useState<StageItem[]>(() => stages);
-  const [swapPick, setSwapPick] = React.useState<number[]>([]);
+  const [editingStageId, setEditingStageId] = React.useState<string | null>(null);
   const [deleteStageId, setDeleteStageId] = React.useState<string | null>(null);
-  const { assignments, drawnStages } = useDrawState();
+  const { drawnStages } = useDrawState();
 
   const list = stageItems
     .filter((s) => s.disciplineId === disciplineId)
@@ -141,15 +140,6 @@ export function StagesPage() {
 
   const totalStages = list.length;
   const totalMatches = list.reduce((n, s) => n + s.matches, 0);
-
-  const slotStage = stageItems.find((s) => s.id === slotStageId);
-  const slotMatches = slotStage ? matches.filter((m) => m.stageId === slotStage.id) : [];
-  const firstRound = slotMatches[0]?.round;
-  const firstRoundMatches = slotMatches.filter((m) => m.round === firstRound);
-  const slotDetails = firstRoundMatches.flatMap((m) => [
-    { matchId: m.id, sideKey: "home" as const, team: assignments[m.id]?.home ?? m.home, code: m.code, side: "主队" },
-    { matchId: m.id, sideKey: "away" as const, team: assignments[m.id]?.away ?? m.away, code: m.code, side: "客队" },
-  ]);
 
   const effectiveStatus = (s: StageItem) => (drawnStages.has(s.id) ? "已生成" : s.status);
 
@@ -240,33 +230,42 @@ export function StagesPage() {
     toast.success(`已确认「${drawStage.name}」占位顺序，上游完赛后将自动回填真实球队`);
   };
 
-  const toggleSwapSlot = (index: number) => {
-    setSwapPick((prev) => {
-      if (prev.includes(index)) return prev.filter((x) => x !== index);
-      if (prev.length >= 2) return [prev[1], index];
-      return [...prev, index];
-    });
-  };
-
-  const handleSwapSlots = () => {
-    if (!slotStage || swapPick.length !== 2) return;
-    const [idxA, idxB] = swapPick;
-    const nextSlots = slotDetails.map((s) => s.team);
-    [nextSlots[idxA], nextSlots[idxB]] = [nextSlots[idxB], nextSlots[idxA]];
-    commitDraw(
-      slotStage.id,
-      firstRoundMatches.map((m, i) => ({
-        matchId: m.id,
-        home: nextSlots[i * 2],
-        away: nextSlots[i * 2 + 1],
-      }))
-    );
-    toast.success(`已互换「${slotDetails[idxA].team}」与「${slotDetails[idxB].team}」的签位（赛程时间场地保持不变）`);
-    setSwapPick([]);
-  };
-
-  const handleCreateStage = () => {
+  const handleSaveStage = () => {
     if (invalid) return;
+    const configText =
+      format === "淘汰赛"
+        ? `单败淘汰${target === "奖项" && thirdPlace === "设季军赛" ? " · 设季军赛" : ""}`
+        : format === "循环赛"
+          ? `${doubleRound} · 积分排名`
+          : `分 ${groupCount} 组 · 每组出线 ${advancePerGroup} 队`;
+    const advanceText =
+      target === "下一阶段" ? `下一阶段 · ${isGrouped ? groupAdvance : advanced} 队` : undefined;
+    const advanceTeamsVal = target === "下一阶段" ? (isGrouped ? groupAdvance : advanced) : undefined;
+
+    if (editingStageId) {
+      setStageItems((prev) =>
+        prev.map((s) =>
+          s.id === editingStageId
+            ? {
+                ...s,
+                name: stageName.trim() || format,
+                format,
+                scope,
+                config: configText,
+                advance: advanceText,
+                advanceTeams: advanceTeamsVal,
+                draw: format === "循环赛" ? undefined : "待抽签落位",
+                isLast: target === "奖项",
+              }
+            : s
+        )
+      );
+      setOpen(false);
+      setEditingStageId(null);
+      toast.success(`已更新阶段「${stageName.trim() || format}」并重新生成对阵骨架`);
+      return;
+    }
+
     const seq = list.length + 1;
     const created: StageItem = {
       id: `s-custom-${Date.now()}`,
@@ -275,16 +274,11 @@ export function StagesPage() {
       name: stageName.trim() || format,
       format,
       scope,
-      config:
-        format === "淘汰赛"
-          ? `单败淘汰${target === "奖项" && thirdPlace === "设季军赛" ? " · 设季军赛" : ""}`
-          : format === "循环赛"
-            ? `${doubleRound} · 积分排名`
-            : `分 ${groupCount} 组 · 每组出线 ${advancePerGroup} 队`,
+      config: configText,
       rounds: format === "循环赛" ? "按轮次生成" : "按队数自动推算轮次",
       teams: stageTeams,
-      advance: target === "下一阶段" ? `下一阶段 · ${isGrouped ? groupAdvance : advanced} 队` : undefined,
-      advanceTeams: target === "下一阶段" ? (isGrouped ? groupAdvance : advanced) : undefined,
+      advance: advanceText,
+      advanceTeams: advanceTeamsVal,
       draw: format === "循环赛" ? undefined : "待抽签落位",
       matches: Math.max(1, stageTeams - 1),
       status: format === "循环赛" ? "待生成" : "待抽签",
@@ -342,7 +336,21 @@ export function StagesPage() {
   };
 
   const openDialog = () => {
+    setEditingStageId(null);
+    setFormat("淘汰赛");
+    setStageName("淘汰赛");
+    setTarget("奖项");
     setScope(list.length > 0 ? "上一阶段晋级球队" : "本设项全部球队");
+    setOpen(true);
+  };
+
+  const openEditStage = (s: StageItem) => {
+    setEditingStageId(s.id);
+    setFormat(s.format);
+    setStageName(s.name);
+    setTarget(s.isLast ? "奖项" : "下一阶段");
+    setScope(s.seq === 1 ? "本设项全部球队" : "上一阶段晋级球队");
+    if (s.advanceTeams) setAdvanceCount(String(s.advanceTeams));
     setOpen(true);
   };
 
@@ -369,7 +377,7 @@ export function StagesPage() {
               {discipline?.teams} 队 · {totalStages} 阶段 · {totalMatches} 场
             </span>
             <Button size="sm" variant="outline" onClick={() => navigate(`/bracket/${disciplineId}`)}>
-              查看对阵图
+              对阵图
             </Button>
             <Button size="sm" onClick={openDialog}>
               <Plus className="h-3.5 w-3.5" />
@@ -456,17 +464,15 @@ export function StagesPage() {
                     </div>
                   )}
                 </div>
-                <div className="flex shrink-0 gap-1">
-                  {s.draw && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        setSwapPick([]);
-                        setSlotStageId(s.id);
-                      }}
-                    >
-                      签位
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button size="sm" variant="ghost" onClick={() => openEditStage(s)}>
+                    <Pencil className="h-3.5 w-3.5" />
+                    编辑
+                  </Button>
+                  {effectiveStatus(s) === "已生成" && s.format !== "循环赛" && (
+                    <Button size="sm" variant="ghost" onClick={() => openGenerate(s.id)}>
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      重抽
                     </Button>
                   )}
                   <Button
@@ -477,39 +483,9 @@ export function StagesPage() {
                     对阵
                     <ChevronRight className="h-3.5 w-3.5" />
                   </Button>
-                  {effectiveStatus(s) === "已生成" ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={
-                        s.draw && drawnStages.has(s.id)
-                          ? () => {
-                              clearDraw(
-                                s.id,
-                                matches.filter((m) => m.stageId === s.id).map((m) => m.id)
-                              );
-                              toast.info(`已清空「${s.name}」抽签结果，可重新抽签`);
-                            }
-                          : undefined
-                      }
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      {s.draw && drawnStages.has(s.id) ? "重抽" : "重生成"}
-                    </Button>
-                  ) : (
+                  {effectiveStatus(s) !== "已生成" && (
                     <Button size="sm" onClick={() => openGenerate(s.id)}>
                       {s.format === "循环赛" ? "确认对阵" : "抽签落位"}
-                    </Button>
-                  )}
-                  {s.isLast && list.length > 1 && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label="删除阶段"
-                      className="px-1.5 text-muted-foreground hover:text-destructive"
-                      onClick={() => setDeleteStageId(s.id)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   )}
                 </div>
@@ -595,12 +571,20 @@ export function StagesPage() {
         </div>
       </div>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(v) => {
+          setOpen(v);
+          if (!v) setEditingStageId(null);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>新建阶段</DialogTitle>
+            <DialogTitle>{editingStageId ? "编辑阶段（重新生成骨架）" : "新建阶段"}</DialogTitle>
             <DialogDescription>
-              先选赛制与参赛范围，再配置该阶段的规则；生成时只产出签位与比赛结构，抽签后确定球队。
+              {editingStageId
+                ? "修改赛制、晋级队数或规则后将重新生成本阶段对阵骨架（未开赛阶段可用；已有比赛开赛不可重建）。"
+                : "先选赛制与参赛范围，再配置该阶段的规则；保存后自动产出签位与比赛占位结构，再抽签落位。"}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
@@ -748,13 +732,32 @@ export function StagesPage() {
               </div>
             )}
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>
-              取消
-            </Button>
-            <Button disabled={invalid} onClick={handleCreateStage}>
-              生成对阵结构
-            </Button>
+          <DialogFooter className="sm:justify-between">
+            <div>
+              {editingStageId && stageItems.find((x) => x.id === editingStageId)?.isLast && (
+                <Button
+                  variant="ghost"
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  onClick={() => {
+                    const id = editingStageId;
+                    setOpen(false);
+                    setEditingStageId(null);
+                    setDeleteStageId(id);
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  删除阶段
+                </Button>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setOpen(false)}>
+                取消
+              </Button>
+              <Button disabled={invalid} onClick={handleSaveStage}>
+                {editingStageId ? "保存并重建" : "生成结构"}
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -945,79 +948,13 @@ export function StagesPage() {
         </DialogContent>
       </Dialog>
 
-      {/* 签位查看与两队互换微调弹窗 */}
-      <Dialog open={!!slotStageId} onOpenChange={(v) => !v && setSlotStageId(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>签位查看与微调 · {slotStage?.name}</DialogTitle>
-            <DialogDescription>
-              点选任意两个签位可一键互换球队（不破坏其他对阵，已排赛程的时间与场地保持不变）。
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid max-h-[300px] gap-2 overflow-y-auto">
-            {slotDetails.map((slot, i) => {
-              const isBye = slot.team === "轮空";
-              const picked = swapPick.includes(i);
-              return (
-                <button
-                  key={`${slot.code}-${slot.side}`}
-                  type="button"
-                  disabled={isBye}
-                  onClick={() => toggleSwapSlot(i)}
-                  className={cn(
-                    "flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",
-                    picked
-                      ? "border-primary bg-primary/10 ring-1 ring-primary/25"
-                      : isBye
-                        ? "cursor-default border-dashed opacity-60"
-                        : "hover:border-primary/40 hover:bg-muted/50"
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "grid h-6 w-6 shrink-0 place-items-center rounded-full text-[10px] font-medium",
-                      picked ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
-                    )}
-                  >
-                    {i + 1}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium">
-                    {slot.team.includes("胜") || slot.team.includes("负")
-                      ? `${slot.team}（上游晋级占位）`
-                      : slot.team}
-                  </span>
-                  {discipline?.seeds.includes(slot.team) && <Badge variant="warning">种子</Badge>}
-                  <span className="shrink-0 text-[10px] text-muted-foreground">
-                    第 {slot.code} 场 · {slot.side}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <p className="text-[11px] leading-relaxed text-muted-foreground">
-            {swapPick.length === 2
-              ? `已选「${slotDetails[swapPick[0]]?.team}」与「${slotDetails[swapPick[1]]?.team}」，点击右侧按钮互换签位。`
-              : "提示：轮空位不生成赛程场次，优先分配给高顺位种子。"}
-          </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setSlotStageId(null)}>
-              关闭
-            </Button>
-            <Button disabled={swapPick.length !== 2} onClick={handleSwapSlots}>
-              <ArrowLeftRight className="h-3.5 w-3.5" />
-              互换所选两队签位
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       {/* 删除未开赛末阶段确认弹窗 */}
       <Dialog open={!!deleteStageId} onOpenChange={(v) => !v && setDeleteStageId(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>删除阶段</DialogTitle>
+            <DialogTitle>删除末阶段</DialogTitle>
             <DialogDescription>
-              仅支持删除未开赛的末阶段；删除后将同步清理该阶段关联的占位赛程，已有比赛开赛的阶段禁止删除。
+              为防止误删上游阶段破坏晋级引用，仅支持从最后一个未开赛阶段向前删除；删除后将同步清理该阶段关联的占位赛程。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

@@ -124,7 +124,7 @@ export function EntriesPage() {
         }}
         rightExtra={
           <Button size="sm" variant="outline" onClick={() => navigate(`/stages/${currentDiscipline.id}`)}>
-            去阶段编排
+            去编排
             <ArrowRight className="h-3.5 w-3.5" />
           </Button>
         }
@@ -176,7 +176,7 @@ export function EntriesPage() {
               </label>
               <Button size="sm" onClick={openRegisterDialog}>
                 <Plus className="h-3.5 w-3.5" />
-                勾选班级生成球队
+                添加球队
               </Button>
             </div>
           </div>

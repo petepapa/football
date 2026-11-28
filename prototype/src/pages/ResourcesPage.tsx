@@ -212,7 +212,7 @@ export function ResourcesPage() {
           </div>
 
           <Button size="sm" onClick={() => navigate("/schedule")}>
-            确认无误，去赛程排期
+            去排期
             <ArrowRight className="h-3.5 w-3.5" />
           </Button>
         </CardContent>

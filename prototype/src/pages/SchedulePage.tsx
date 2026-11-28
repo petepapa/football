@@ -450,7 +450,7 @@ export function SchedulePage() {
               }}
             >
               <Sparkles className="h-3.5 w-3.5" />
-              一键自动排期
+              自动排期
             </Button>
           </div>
         </CardContent>

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { CalendarDays, ChevronRight, Grid3X3, List, MapPin, SlidersHorizontal, Trophy } from "lucide-react";
+import { ArrowLeftRight, CalendarDays, Check, ChevronRight, Grid3X3, List, MapPin, SlidersHorizontal, Trophy } from "lucide-react";
 import { DisciplineSwitcher } from "@/components/layout/DisciplineSwitcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,8 +8,9 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Select } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { disciplines, stages, type MatchItem } from "@/lib/data";
-import { useDrawState } from "@/lib/drawStore";
+import { commitDraw, useDrawState } from "@/lib/drawStore";
 import { getMergedMatches, usePrototypeState } from "@/lib/prototypeStore";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 const CARD_W = 196;
@@ -27,11 +28,19 @@ function MatchCard({
   x,
   y,
   isFinalCol,
+  slotNos,
+  adjustMode,
+  selectedSlot,
+  onPickSlot,
 }: {
   m: MatchItem;
   x: number;
   y: number;
   isFinalCol: boolean;
+  slotNos?: [number, number];
+  adjustMode?: boolean;
+  selectedSlot?: { matchId: string; side: "home" | "away" } | null;
+  onPickSlot?: (matchId: string, side: "home" | "away", team: string) => void;
 }) {
   return (
     <div
@@ -45,26 +54,52 @@ function MatchCard({
         <span className="truncate">第 {m.code} 场{m.venue ? ` · ${m.venue}` : ""}</span>
         <span className="shrink-0 tabular-nums">{m.date ? `${m.date} ${m.time}` : "待排期"}</span>
       </div>
-      {[m.home, m.away].map((team, idx) => (
-        <React.Fragment key={idx}>
-          {idx === 1 && <div className="my-[3px] h-px bg-border" />}
-          <div
-            className={cn(
-              "flex items-center justify-between gap-1 rounded px-1 text-[11.5px]",
-              seedSet.includes(team) &&
-                "bg-amber-50 font-medium text-amber-700 dark:bg-amber-400/10 dark:text-amber-300",
-              isPendingSlot(team) && "text-muted-foreground"
-            )}
-          >
-            <span className="truncate">{team}</span>
-            {isPendingSlot(team) && (
-              <span className="shrink-0 text-[9px] text-primary/70">
-                {team.includes("签位") ? "待抽签" : "晋级位"}
+      {([
+        { side: "home" as const, team: m.home, slotNo: slotNos?.[0] },
+        { side: "away" as const, team: m.away, slotNo: slotNos?.[1] },
+      ]).map(({ side, team, slotNo }, idx) => {
+        const canSwap = Boolean(adjustMode && slotNo && team !== "轮空");
+        const isPicked = selectedSlot?.matchId === m.id && selectedSlot?.side === side;
+        return (
+          <React.Fragment key={side}>
+            {idx === 1 && <div className="my-[3px] h-px bg-border" />}
+            <div
+              role={canSwap ? "button" : undefined}
+              tabIndex={canSwap ? 0 : undefined}
+              onClick={canSwap ? () => onPickSlot?.(m.id, side, team) : undefined}
+              className={cn(
+                "flex items-center justify-between gap-1 rounded px-1 text-[11.5px] transition-colors",
+                seedSet.includes(team) &&
+                  "bg-amber-50 font-medium text-amber-700 dark:bg-amber-400/10 dark:text-amber-300",
+                isPendingSlot(team) && "text-muted-foreground",
+                canSwap && "cursor-pointer hover:bg-primary/15",
+                isPicked && "bg-primary text-primary-foreground ring-1 ring-primary"
+              )}
+            >
+              <span className="flex min-w-0 items-center gap-1.5">
+                {slotNo && (
+                  <span
+                    className={cn(
+                      "inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[8.5px] font-semibold tabular-nums",
+                      isPicked
+                        ? "bg-primary-foreground/20 text-primary-foreground"
+                        : "bg-muted text-muted-foreground"
+                    )}
+                  >
+                    {slotNo}
+                  </span>
+                )}
+                <span className="truncate">{team}</span>
               </span>
-            )}
-          </div>
-        </React.Fragment>
-      ))}
+              {isPendingSlot(team) && (
+                <span className={cn("shrink-0 text-[9px]", isPicked ? "text-primary-foreground/80" : "text-primary/70")}>
+                  {team.includes("签位") ? "待抽签" : team === "轮空" ? "轮空" : "晋级位"}
+                </span>
+              )}
+            </div>
+          </React.Fragment>
+        );
+      })}
     </div>
   );
 }
@@ -98,6 +133,8 @@ export function BracketPage() {
   const [roundFilter, setRoundFilter] = React.useState<string>("all");
   const [teamFilter, setTeamFilter] = React.useState<string>("all");
   const [hoverCell, setHoverCell] = React.useState<{ row: string; col: string } | null>(null);
+  const [adjustMode, setAdjustMode] = React.useState(false);
+  const [selectedSlot, setSelectedSlot] = React.useState<{ matchId: string; side: "home" | "away"; team: string } | null>(null);
   const activeStage =
     stageList.find((s) => s.id === activeStageId) ??
     [...stageList].reverse().find((s) => s.status !== "待生成") ??
@@ -183,6 +220,35 @@ export function BracketPage() {
     return { canvasH, canvasW, positions, links };
   })();
 
+  const handlePickSlot = (matchId: string, side: "home" | "away", team: string) => {
+    if (!activeStage) return;
+    if (!selectedSlot) {
+      setSelectedSlot({ matchId, side, team });
+      return;
+    }
+    if (selectedSlot.matchId === matchId && selectedSlot.side === side) {
+      setSelectedSlot(null);
+      return;
+    }
+    const firstColCards = columns[0]?.cards ?? [];
+    const updated = firstColCards.map((m) => {
+      let home = m.home;
+      let away = m.away;
+      if (m.id === selectedSlot.matchId) {
+        if (selectedSlot.side === "home") home = team;
+        else away = team;
+      }
+      if (m.id === matchId) {
+        if (side === "home") home = selectedSlot.team;
+        else away = selectedSlot.team;
+      }
+      return { matchId: m.id, home, away };
+    });
+    commitDraw(activeStage.id, updated);
+    toast.success(`已在对阵图中互换「${selectedSlot.team}」与「${team}」（赛程时间场地不变）`);
+    setSelectedSlot(null);
+  };
+
   return (
     <div className="grid gap-5 [&>*]:min-w-0">
       <DisciplineSwitcher
@@ -216,7 +282,7 @@ export function BracketPage() {
               </div>
             )}
             <Button size="sm" variant="outline" onClick={() => navigate(`/stages/${disciplineId}`)}>
-              返回阶段与编排
+              返回编排
             </Button>
           </div>
         }
@@ -230,7 +296,7 @@ export function BracketPage() {
               该设项尚未生成对阵，请先在「阶段与编排」中生成。
             </div>
             <Button size="sm" variant="outline" onClick={() => navigate(`/stages/${disciplineId}`)}>
-              返回阶段与编排
+              返回编排
             </Button>
           </CardContent>
         </Card>
@@ -298,10 +364,25 @@ export function BracketPage() {
                   );
                 })}
               </div>
-              <span className="text-[11.5px] text-muted-foreground">
-                {activeStage?.scope}
-                {activeStage?.advance ? ` · 晋级去向：${activeStage.advance}` : " · 末阶段产生奖项"}
-              </span>
+              <div className="flex items-center gap-2.5">
+                <span className="text-[11.5px] text-muted-foreground">
+                  {activeStage?.scope}
+                  {activeStage?.advance ? ` · 晋级去向：${activeStage.advance}` : " · 末阶段产生奖项"}
+                </span>
+                {isKnockout && activeMatches.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant={adjustMode ? "default" : "outline"}
+                    onClick={() => {
+                      setAdjustMode((v) => !v);
+                      setSelectedSlot(null);
+                    }}
+                  >
+                    {adjustMode ? <Check className="h-3.5 w-3.5" /> : <ArrowLeftRight className="h-3.5 w-3.5" />}
+                    {adjustMode ? "完成调整" : "调整对阵"}
+                  </Button>
+                )}
+              </div>
             </div>
           </CardHeader>
 
@@ -310,7 +391,21 @@ export function BracketPage() {
               该阶段尚未生成比赛。
             </CardContent>
           ) : isKnockout ? (
-            <CardContent className="overflow-x-auto px-5 pb-6 pt-2">
+            <CardContent className="overflow-x-auto px-5 pb-6 pt-3">
+              {adjustMode && (
+                <div className="mb-3 flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 px-3.5 py-2 text-[11.5px] text-primary">
+                  <span>
+                    {selectedSlot
+                      ? `已选中「${selectedSlot.team}」，请再点击首轮另一支球队完成位置互换（已排赛程时间与场地保留不变）。`
+                      : "对阵微调模式已开启：直接点击首轮卡片上的任意两支球队即可互换签位，直观调整上下半区格局。"}
+                  </span>
+                  {selectedSlot && (
+                    <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={() => setSelectedSlot(null)}>
+                      取消选中
+                    </Button>
+                  )}
+                </div>
+              )}
               <div style={{ width: layout.canvasW }}>
                 {showColumnHeaders && (
                   <div className="relative mb-3" style={{ height: 26 }}>
@@ -347,7 +442,7 @@ export function BracketPage() {
                     ))}
                   </svg>
                   {columns.map((col, ci) =>
-                    col.cards.map((m) => {
+                    col.cards.map((m, cardIdx) => {
                       const p = layout.positions.get(m.id);
                       if (!p) return null;
                       return (
@@ -357,6 +452,10 @@ export function BracketPage() {
                           x={p.x}
                           y={p.y}
                           isFinalCol={ci === columns.length - 1}
+                          slotNos={ci === 0 ? [cardIdx * 2 + 1, cardIdx * 2 + 2] : undefined}
+                          adjustMode={ci === 0 && adjustMode}
+                          selectedSlot={selectedSlot}
+                          onPickSlot={handlePickSlot}
                         />
                       );
                     })

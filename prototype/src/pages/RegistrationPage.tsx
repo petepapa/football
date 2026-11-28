@@ -509,7 +509,7 @@ export function RegistrationPage() {
             </Tabs>
             <Button size="sm" variant="outline" onClick={handleExportDisciplineRoster}>
               <Download className="h-3.5 w-3.5" />
-              导出参赛总名单
+              导出总名单
             </Button>
             <Button
               size="sm"
@@ -517,7 +517,7 @@ export function RegistrationPage() {
               onClick={handleToggleRegistration}
             >
               {isRegistrationClosed ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-              {isRegistrationClosed ? "重新开放报名" : "截止本设项报名"}
+              {isRegistrationClosed ? "开放报名" : "截止报名"}
             </Button>
           </div>
         }
@@ -559,7 +559,7 @@ export function RegistrationPage() {
                   }}
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5" />
-                  整设项 Excel 导入
+                  整项导入
                 </Button>
               </div>
             </div>
@@ -652,11 +652,11 @@ export function RegistrationPage() {
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => setH5Open(true)}>
                     <Smartphone className="h-3.5 w-3.5" />
-                    本队 H5 入口
+                    H5 收集
                   </Button>
                   <Button size="sm" variant="secondary" onClick={() => setTeamExportOpen(true)}>
                     <FileText className="h-3.5 w-3.5" />
-                    导出本队报名表
+                    导出报名表
                   </Button>
                 </div>
               </div>
