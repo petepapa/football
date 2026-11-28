@@ -72,7 +72,12 @@ export function isDateInBlackout(dateShort: string, b: BlackoutItem): boolean {
 }
 
 interface PrototypeState {
-  disciplines: (Discipline & { allowMulti?: boolean; registrationClosed?: boolean })[];
+  disciplines: (Discipline & {
+    allowMulti?: boolean;
+    registrationClosed?: boolean;
+    minTeams?: number;
+    maxTeams?: number;
+  })[];
   entries: Entry[];
   rosters: Record<string, Student[]>;
   rosterLogs: Record<string, RosterLogItem[]>;
@@ -129,6 +134,8 @@ let state: PrototypeState = {
     ...d,
     allowMulti: false,
     registrationClosed: d.status === "ready",
+    minTeams: 4,
+    maxTeams: 12,
   })),
   entries: initialEntries.map((e, idx) => ({
     ...e,
@@ -204,7 +211,12 @@ export function addDiscipline(payload: {
   format: string;
 }): Discipline {
   const id = `d${state.disciplines.length + 1}`;
-  const created: Discipline & { allowMulti?: boolean; registrationClosed?: boolean } = {
+  const created: Discipline & {
+    allowMulti?: boolean;
+    registrationClosed?: boolean;
+    minTeams?: number;
+    maxTeams?: number;
+  } = {
     id,
     name: payload.name,
     grades: payload.grades,
@@ -218,6 +230,8 @@ export function addDiscipline(payload: {
     matches: 0,
     allowMulti: false,
     registrationClosed: false,
+    minTeams: 4,
+    maxTeams: 12,
   };
   state = { ...state, disciplines: [...state.disciplines, created] };
   emit();
@@ -226,7 +240,14 @@ export function addDiscipline(payload: {
 
 export function updateDiscipline(
   disciplineId: string,
-  patch: Partial<Discipline & { allowMulti?: boolean; registrationClosed?: boolean }>
+  patch: Partial<
+    Discipline & {
+      allowMulti?: boolean;
+      registrationClosed?: boolean;
+      minTeams?: number;
+      maxTeams?: number;
+    }
+  >
 ) {
   state = {
     ...state,

@@ -51,6 +51,8 @@ export function DisciplinePage() {
   const [name, setName] = React.useState(current.name);
   const [seedsText, setSeedsText] = React.useState(current.seeds.join("、"));
   const [duration, setDuration] = React.useState("2 × 12 分钟");
+  const [minTeams, setMinTeams] = React.useState(String(current.minTeams ?? 4));
+  const [maxTeams, setMaxTeams] = React.useState(String(current.maxTeams ?? 12));
 
   React.useEffect(() => {
     setGrades(current.grades);
@@ -59,6 +61,8 @@ export function DisciplinePage() {
     setAllowMulti(Boolean(current.allowMulti));
     setName(current.name);
     setSeedsText(current.seeds.join("、"));
+    setMinTeams(String(current.minTeams ?? 4));
+    setMaxTeams(String(current.maxTeams ?? 12));
   }, [current.id]);
 
   const toggleGrade = (g: string) => {
@@ -99,6 +103,8 @@ export function DisciplinePage() {
       format,
       allowMulti,
       seeds: parsedSeeds,
+      minTeams: minTeams.trim() ? Number(minTeams) : undefined,
+      maxTeams: maxTeams.trim() ? Number(maxTeams) : undefined,
     });
     toast.success(`已保存「${name.trim() || current.name}」配置`);
     if (nextPath) navigate(nextPath);
@@ -225,6 +231,24 @@ export function DisciplinePage() {
                 <div className="grid gap-1.5">
                   <Label>单队人数上限</Label>
                   <Input defaultValue="12" />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>参赛队数下限（选填）</Label>
+                  <Input
+                    inputMode="numeric"
+                    value={minTeams}
+                    onChange={(e) => setMinTeams(e.target.value.replace(/[^\d]/g, ""))}
+                    placeholder="如：4"
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>参赛队数上限（选填）</Label>
+                  <Input
+                    inputMode="numeric"
+                    value={maxTeams}
+                    onChange={(e) => setMaxTeams(e.target.value.replace(/[^\d]/g, ""))}
+                    placeholder="如：12"
+                  />
                 </div>
               </div>
 

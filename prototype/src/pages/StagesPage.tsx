@@ -15,8 +15,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { disciplines, entries, matches, stages, type StageFormat, type StageItem } from "@/lib/data";
+import { matches, stages, type StageFormat, type StageItem } from "@/lib/data";
 import { commitDraw, useDrawState } from "@/lib/drawStore";
+import { usePrototypeState } from "@/lib/prototypeStore";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +40,7 @@ function seedPositions(slotCount: number, seedCount: number) {
 export function StagesPage() {
   const navigate = useNavigate();
   const { disciplineId: paramId } = useParams();
+  const { disciplines, entries } = usePrototypeState();
   const [disciplineId, setDisciplineId] = React.useState(paramId ?? "d2");
   const [open, setOpen] = React.useState(false);
 
@@ -46,7 +48,7 @@ export function StagesPage() {
     if (paramId && disciplines.some((d) => d.id === paramId)) {
       setDisciplineId(paramId);
     }
-  }, [paramId]);
+  }, [paramId, disciplines]);
 
   const [format, setFormat] = React.useState<StageFormat>("淘汰赛");
   const [stageName, setStageName] = React.useState("淘汰赛");
@@ -58,6 +60,7 @@ export function StagesPage() {
   const [advanceCount, setAdvanceCount] = React.useState("3");
   const [crossGroup, setCrossGroup] = React.useState("交叉对阵");
   const [scope, setScope] = React.useState("本设项全部球队");
+  const [plannedTeamsInput, setPlannedTeamsInput] = React.useState("8");
   const [drawStageId, setDrawStageId] = React.useState<string | null>(null);
   const [drawMethod, setDrawMethod] = React.useState<"auto" | "manual">("auto");
   const [drawSlots, setDrawSlots] = React.useState<Record<string, string>>({});
@@ -71,17 +74,28 @@ export function StagesPage() {
   const list = stageItems
     .filter((s) => s.disciplineId === disciplineId)
     .sort((a, b) => a.seq - b.seq);
-  const discipline = disciplines.find((d) => d.id === disciplineId);
-  const teams = discipline?.teams ?? 9;
+  const discipline = disciplines.find((d) => d.id === disciplineId) ?? disciplines[0];
+  const actualEntries = entries.filter((e) => e.disciplineId === disciplineId);
+  const actualTeamCount = actualEntries.length;
   const lastAdvancingStage = [...list].reverse().find((s) => s.advanceTeams);
+  const parsedPlannedTeams = Number(plannedTeamsInput) || 0;
   const stageTeams =
-    scope === "上一阶段晋级球队" ? (lastAdvancingStage?.advanceTeams ?? teams) : teams;
+    scope === "上一阶段晋级球队" ? (lastAdvancingStage?.advanceTeams ?? Math.max(2, parsedPlannedTeams)) : parsedPlannedTeams;
+
+  const minTeamsBound = discipline?.minTeams;
+  const maxTeamsBound = discipline?.maxTeams;
+  const tooFewTeams = scope !== "上一阶段晋级球队" && stageTeams < 2;
+  const outOfDisciplineBounds =
+    scope !== "上一阶段晋级球队" &&
+    stageTeams >= 2 &&
+    ((minTeamsBound !== undefined && stageTeams < minTeamsBound) ||
+      (maxTeamsBound !== undefined && stageTeams > maxTeamsBound));
 
   const isGrouped = format === "分组循环";
   const groupAdvance = Math.max(1, Number(groupCount) || 2) * Math.max(1, Number(advancePerGroup) || 1);
   const noAdvancePath = format === "淘汰赛" && target === "下一阶段" && stageTeams <= 2;
 
-  const invalid = (isGrouped && target === "奖项") || noAdvancePath;
+  const invalid = tooFewTeams || (isGrouped && target === "奖项") || noAdvancePath;
 
   /** 晋级队数可取 1 至 N−1；留 1 队等于打到冠军，只在末阶段出现 */
   const advanceOptions = React.useMemo(() => {
@@ -97,6 +111,9 @@ export function StagesPage() {
     : (advanceOptions[0] ?? 1);
 
   const preview = React.useMemo(() => {
+    if (stageTeams < 2) {
+      return "请输入至少 2 支计划参赛队数，系统将自动推算轮次与场次。";
+    }
     if (format === "淘汰赛") {
       const goal = target === "奖项" ? 1 : advanced;
       let rest = stageTeams;
@@ -251,6 +268,7 @@ export function StagesPage() {
                 name: stageName.trim() || format,
                 format,
                 scope,
+                teams: stageTeams,
                 config: configText,
                 advance: advanceText,
                 advanceTeams: advanceTeamsVal,
@@ -341,6 +359,7 @@ export function StagesPage() {
     setStageName("淘汰赛");
     setTarget("奖项");
     setScope(list.length > 0 ? "上一阶段晋级球队" : "本设项全部球队");
+    setPlannedTeamsInput(String(actualTeamCount > 0 ? actualTeamCount : (minTeamsBound ?? 8)));
     setOpen(true);
   };
 
@@ -350,6 +369,7 @@ export function StagesPage() {
     setStageName(s.name);
     setTarget(s.isLast ? "奖项" : "下一阶段");
     setScope(s.seq === 1 ? "本设项全部球队" : "上一阶段晋级球队");
+    setPlannedTeamsInput(String(s.teams));
     if (s.advanceTeams) setAdvanceCount(String(s.advanceTeams));
     setOpen(true);
   };
@@ -603,14 +623,51 @@ export function StagesPage() {
               </div>
             </div>
 
-            <div className="grid gap-1.5">
-              <Label>参赛范围</Label>
-              <Select value={scope} onChange={(e) => setScope(e.target.value)}>
-                <option>本设项全部球队</option>
-                <option>上一阶段晋级球队</option>
-                <option>上一阶段落败球队</option>
-              </Select>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-1.5">
+                <Label>参赛范围</Label>
+                <Select value={scope} onChange={(e) => setScope(e.target.value)}>
+                  <option>本设项全部球队</option>
+                  <option>上一阶段晋级球队</option>
+                  <option>上一阶段落败球队</option>
+                </Select>
+              </div>
+              <div className="grid gap-1.5">
+                <Label>计划参赛队数（签位数）</Label>
+                {scope === "上一阶段晋级球队" ? (
+                  <Input value={`${stageTeams} 队（承接上一阶段）`} disabled />
+                ) : (
+                  <Input
+                    type="number"
+                    min={2}
+                    value={plannedTeamsInput}
+                    onChange={(e) => setPlannedTeamsInput(e.target.value)}
+                    placeholder="输入计划队数"
+                  />
+                )}
+              </div>
             </div>
+            {scope !== "上一阶段晋级球队" && (
+              <p className="text-[10.5px] leading-relaxed text-muted-foreground">
+                当前设项已添加 {actualTeamCount} 支球队
+                {minTeamsBound !== undefined || maxTeamsBound !== undefined
+                  ? ` · 设项建议范围：${minTeamsBound ?? "不限"}–${maxTeamsBound ?? "不限"} 队`
+                  : ""}
+                （可先按计划队数生成占位骨架并排赛程，抽签时再与实际球队对齐）。
+              </p>
+            )}
+            {tooFewTeams && (
+              <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[11.5px] leading-relaxed text-destructive">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                计划参赛队数至少需要 2 支，才能生成对阵骨架。
+              </div>
+            )}
+            {outOfDisciplineBounds && (
+              <div className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-[11.5px] leading-relaxed text-amber-800">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                当前填写的 {stageTeams} 队超出本设项建议范围（{minTeamsBound ?? "不限"}–{maxTeamsBound ?? "不限"} 队），仍可继续生成占位骨架，请确认是否符合赛制安排。
+              </div>
+            )}
 
             {format === "淘汰赛" && (
               <div className="grid grid-cols-2 gap-3">
@@ -775,7 +832,62 @@ export function StagesPage() {
             </DialogDescription>
           </DialogHeader>
 
-          {drawStage?.format === "循环赛" ? (
+          {drawStage && drawStage.seq === 1 && drawTeams.length === 0 ? (
+            <div className="grid gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-[12px] text-amber-800">
+              <div className="font-medium">当前设项尚未添加任何参赛球队，无法抽签落位</div>
+              <div className="text-[11.5px] leading-relaxed">
+                你已按 {drawStage.teams} 队生成了占位骨架并可先排赛程；待确认参赛班级后，前往「参赛球队」勾选班级即可回来抽签。
+              </div>
+              <div>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setDrawStageId(null);
+                    navigate(`/entries/${disciplineId}`);
+                  }}
+                >
+                  去添加球队
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          ) : drawStage && drawStage.seq === 1 && drawTeams.length !== drawStage.teams ? (
+            <div className="grid gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-[12px] text-amber-800">
+              <div className="font-medium">
+                实际球队数（{drawTeams.length} 队）与阶段计划签位数（{drawStage.teams} 队）不一致
+              </div>
+              <div className="text-[11.5px] leading-relaxed">
+                {drawTeams.length < drawStage.teams
+                  ? `实际少了 ${drawStage.teams - drawTeams.length} 支球队：可按实际 ${drawTeams.length} 队重建骨架，或保留原 ${drawStage.teams} 签位（多余签位自动标为轮空，保留已排赛程）。`
+                  : `实际多了 ${drawTeams.length - drawStage.teams} 支球队，无法直接塞入 ${drawStage.teams} 个签位，请按实际 ${drawTeams.length} 队重建阶段骨架。`}
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                {drawTeams.length < drawStage.teams && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      toast.success(`已保留原 ${drawStage.teams} 签位，多余签位自动设为轮空并完成抽签`);
+                      setDrawStageId(null);
+                    }}
+                  >
+                    保留原签位（多余轮空）
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setStageItems((prev) =>
+                      prev.map((s) => (s.id === drawStage.id ? { ...s, teams: drawTeams.length } : s))
+                    );
+                    toast.success(`已按实际 ${drawTeams.length} 队重建「${drawStage.name}」骨架，现在可正常抽签`);
+                  }}
+                >
+                  按实际 {drawTeams.length} 队重建骨架
+                </Button>
+              </div>
+            </div>
+          ) : drawStage?.format === "循环赛" ? (
             <div className="grid gap-2">
               <div className="flex items-center justify-between">
                 <Label>序号确认</Label>
@@ -930,20 +1042,23 @@ export function StagesPage() {
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setDrawStageId(null)}>
-              取消
+              {drawStage && drawStage.seq === 1 && (drawTeams.length === 0 || drawTeams.length !== drawStage.teams)
+                ? "关闭"
+                : "取消"}
             </Button>
-            {drawStage?.format === "循环赛" ? (
-              <Button disabled={rrInvalid} onClick={runConfirmRoundRobin}>
-                确认占位顺序
-              </Button>
-            ) : (
-              <Button
-                disabled={drawInvalid}
-                onClick={drawMethod === "auto" ? runAutoDraw : runManualDraw}
-              >
-                {drawMethod === "auto" ? "确认自动抽签" : "确认线下签位"}
-              </Button>
-            )}
+            {!(drawStage && drawStage.seq === 1 && (drawTeams.length === 0 || drawTeams.length !== drawStage.teams)) &&
+              (drawStage?.format === "循环赛" ? (
+                <Button disabled={rrInvalid} onClick={runConfirmRoundRobin}>
+                  确认占位顺序
+                </Button>
+              ) : (
+                <Button
+                  disabled={drawInvalid}
+                  onClick={drawMethod === "auto" ? runAutoDraw : runManualDraw}
+                >
+                  {drawMethod === "auto" ? "确认自动抽签" : "确认线下签位"}
+                </Button>
+              ))}
           </DialogFooter>
         </DialogContent>
       </Dialog>
