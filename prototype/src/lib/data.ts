@@ -38,6 +38,10 @@ export interface Student {
   status: "已通过" | "待审核" | "已驳回";
   source: "家长报名" | "教师代报" | "Excel 导入";
   insured: boolean;
+  /** 保险单号（按学生×学期跨设项复用） */
+  policyNo?: string;
+  /** 保单到期日 YYYY-MM-DD，需 >= 设项结束日 2026-12-04 才算有效 */
+  policyValidTo?: string;
 }
 
 export interface MatchItem {
@@ -173,17 +177,24 @@ const positions: Student["position"][] = ["门将", "后卫", "中场", "前锋"
 
 export function rosterOf(entry: Entry): Student[] {
   const count = entry.rosterCount;
-  return Array.from({ length: count }, (_, i) => ({
-    id: `${entry.id}-s${i + 1}`,
-    name: surnames[(i * 3) % surnames.length] + givenNames[(i * 5 + entry.teamNo) % givenNames.length],
-    studentNo: `2022${String(entry.grade.length)}${String(i + 1).padStart(3, "0")}`,
-    number: i + 1,
-    position: positions[i % 4],
-    captain: i === 0,
-    status: i < count - 1 ? "已通过" : entry.rosterStatus === "locked" ? "已通过" : "待审核",
-    source: i % 3 === 0 ? "Excel 导入" : i % 3 === 1 ? "家长报名" : "教师代报",
-    insured: i % 4 !== 1,
-  }));
+  return Array.from({ length: count }, (_, i) => {
+    const expired = i % 5 === 4;
+    const missing = i % 4 === 1;
+    const insured = !missing && !expired;
+    return {
+      id: `${entry.id}-s${i + 1}`,
+      name: surnames[(i * 3) % surnames.length] + givenNames[(i * 5 + entry.teamNo) % givenNames.length],
+      studentNo: `2022${String(entry.grade.length)}${String(i + 1).padStart(3, "0")}`,
+      number: i + 1,
+      position: positions[i % 4],
+      captain: i === 0,
+      status: i < count - 1 ? "已通过" : entry.rosterStatus === "locked" ? "已通过" : "待审核",
+      source: i % 3 === 0 ? "Excel 导入" : i % 3 === 1 ? "家长报名" : "教师代报",
+      insured,
+      policyNo: missing ? "" : `PA2026${String(entry.teamNo)}${String(i + 101)}`,
+      policyValidTo: missing ? "" : expired ? "2026-11-30" : "2027-01-31",
+    };
+  });
 }
 
 export const stages: StageItem[] = [

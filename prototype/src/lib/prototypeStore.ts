@@ -356,11 +356,23 @@ export function batchApproveRoster(entryId: string) {
   return pendingCount;
 }
 
+/** 赛期结束日：用于实时派生保单是否覆盖赛期 */
+export const DISCIPLINE_END_DATE = "2026-12-04";
+
+export function getInsuranceStatus(s: Student): "有效" | "已过期" | "未填" {
+  if (!s.policyValidTo) return "未填";
+  return s.policyValidTo >= DISCIPLINE_END_DATE ? "有效" : "已过期";
+}
+
 export function addStudentToRoster(entryId: string, student: Student) {
   const entry = state.entries.find((e) => e.id === entryId);
   if (!entry) return;
   const current = getRosterForEntry(entry);
-  const next = [...current, student];
+  const normalized: Student = {
+    ...student,
+    insured: getInsuranceStatus(student) === "有效",
+  };
+  const next = [...current, normalized];
   state.rosters = { ...state.rosters, [entryId]: next };
   state = {
     ...state,
@@ -371,6 +383,59 @@ export function addStudentToRoster(entryId: string, student: Student) {
     ),
   };
   pushLog(entryId, "王老师", `逐个添加 ${student.name}（${student.number} 号 · ${student.position}）`);
+  syncDisciplineCounts(entry.disciplineId);
+  emit();
+}
+
+export function updateStudentInRoster(
+  entryId: string,
+  studentId: string,
+  patch: Partial<Pick<Student, "name" | "number" | "position" | "captain" | "policyNo" | "policyValidTo">>
+) {
+  const entry = state.entries.find((e) => e.id === entryId);
+  if (!entry) return;
+  const current = getRosterForEntry(entry);
+  const next = current.map((s) => {
+    if (s.id === studentId) {
+      const merged: Student = { ...s, ...patch };
+      return { ...merged, insured: getInsuranceStatus(merged) === "有效" };
+    }
+    // 保证每支球队最多 1 名队长
+    if (patch.captain && s.captain) {
+      return { ...s, captain: false };
+    }
+    return s;
+  });
+  const target = next.find((s) => s.id === studentId);
+  state.rosters = { ...state.rosters, [entryId]: next };
+  if (target) {
+    pushLog(
+      entryId,
+      "王老师",
+      `编辑 ${target.name}（${target.number} 号 · ${target.position}${target.captain ? " · 队长" : ""}）`
+    );
+  }
+  emit();
+}
+
+export function removeStudentFromRoster(entryId: string, studentId: string) {
+  const entry = state.entries.find((e) => e.id === entryId);
+  if (!entry) return;
+  const current = getRosterForEntry(entry);
+  const target = current.find((s) => s.id === studentId);
+  const next = current.filter((s) => s.id !== studentId);
+  state.rosters = { ...state.rosters, [entryId]: next };
+  state = {
+    ...state,
+    entries: state.entries.map((e) =>
+      e.id === entryId
+        ? { ...e, rosterCount: next.length, rosterStatus: next.length === 0 ? "pending" : e.rosterStatus }
+        : e
+    ),
+  };
+  if (target) {
+    pushLog(entryId, "王老师", `赛前移除队员 ${target.name}（${target.number} 号）`);
+  }
   syncDisciplineCounts(entry.disciplineId);
   emit();
 }
