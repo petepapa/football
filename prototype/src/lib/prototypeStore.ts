@@ -71,13 +71,95 @@ export function isDateInBlackout(dateShort: string, b: BlackoutItem): boolean {
   return d >= start && d <= end;
 }
 
+export type TieBreakerKey = "head_to_head" | "goal_diff" | "goals_for" | "fair_play" | "draw";
+
+/** 设项竞赛规则结构化参数模型（覆盖通用 / 循环与小组循环 / 淘汰赛） */
+export interface DisciplineRules {
+  /** 通用规则（所有赛制生效） */
+  matchDuration: {
+    periods: number;
+    periodMinutes: number;
+    breakMinutes: number;
+  };
+  minStartPlayers: number;
+  forfeitRule: {
+    winnerScore: number;
+    loserScore: number;
+    keepLargerActual: boolean;
+  };
+  suspensionRule: {
+    yellowCardThreshold: number;
+    yellowBanMatches: number;
+    redBanMatches: number;
+    resetYellowAcrossStage: boolean;
+  };
+  /** 循环与小组循环规则（循环赛 / 分组循环生效） */
+  pointsRule: {
+    win: number;
+    draw: number;
+    loss: number;
+  };
+  tieBreakers: TieBreakerKey[];
+  /** 淘汰赛规则（淘汰赛生效） */
+  knockoutTieRule: {
+    mode: "penalties" | "extra_time_then_penalties";
+    extraPeriods: number;
+    extraPeriodMinutes: number;
+    penaltyRounds: number;
+  };
+}
+
+export function defaultMinPlayersForFormat(format: string): number {
+  if (format === "五人制") return 3;
+  if (format === "七人制" || format === "八人制") return 5;
+  if (format === "十一人制") return 7;
+  return 3;
+}
+
+export function defaultRulesForFormat(format: string): DisciplineRules {
+  return {
+    matchDuration: {
+      periods: 2,
+      periodMinutes: format === "五人制" ? 12 : format === "七人制" ? 15 : 20,
+      breakMinutes: 5,
+    },
+    minStartPlayers: defaultMinPlayersForFormat(format),
+    forfeitRule: {
+      winnerScore: 3,
+      loserScore: 0,
+      keepLargerActual: true,
+    },
+    suspensionRule: {
+      yellowCardThreshold: 3,
+      yellowBanMatches: 1,
+      redBanMatches: 1,
+      resetYellowAcrossStage: true,
+    },
+    pointsRule: {
+      win: 3,
+      draw: 1,
+      loss: 0,
+    },
+    tieBreakers: ["head_to_head", "goal_diff", "goals_for", "fair_play", "draw"],
+    knockoutTieRule: {
+      mode: "penalties",
+      extraPeriods: 2,
+      extraPeriodMinutes: 5,
+      penaltyRounds: format === "五人制" ? 3 : 5,
+    },
+  };
+}
+
+export type PrototypeDiscipline = Discipline & {
+  allowMulti?: boolean;
+  registrationClosed?: boolean;
+  minTeams?: number;
+  maxTeams?: number;
+  rules: DisciplineRules;
+};
+
 interface PrototypeState {
-  disciplines: (Discipline & {
-    allowMulti?: boolean;
-    registrationClosed?: boolean;
-    minTeams?: number;
-    maxTeams?: number;
-  })[];
+  disciplines: PrototypeDiscipline[];
   entries: Entry[];
   rosters: Record<string, Student[]>;
   rosterLogs: Record<string, RosterLogItem[]>;
@@ -136,6 +218,7 @@ let state: PrototypeState = {
     registrationClosed: d.status === "ready",
     minTeams: 4,
     maxTeams: 12,
+    rules: defaultRulesForFormat(d.format),
   })),
   entries: initialEntries.map((e, idx) => ({
     ...e,
@@ -211,12 +294,7 @@ export function addDiscipline(payload: {
   format: string;
 }): Discipline {
   const id = `d${state.disciplines.length + 1}`;
-  const created: Discipline & {
-    allowMulti?: boolean;
-    registrationClosed?: boolean;
-    minTeams?: number;
-    maxTeams?: number;
-  } = {
+  const created: PrototypeDiscipline = {
     id,
     name: payload.name,
     grades: payload.grades,
@@ -232,27 +310,32 @@ export function addDiscipline(payload: {
     registrationClosed: false,
     minTeams: 4,
     maxTeams: 12,
+    rules: defaultRulesForFormat(payload.format),
   };
   state = { ...state, disciplines: [...state.disciplines, created] };
   emit();
   return created;
 }
 
-export function updateDiscipline(
-  disciplineId: string,
-  patch: Partial<
-    Discipline & {
-      allowMulti?: boolean;
-      registrationClosed?: boolean;
-      minTeams?: number;
-      maxTeams?: number;
-    }
-  >
-) {
+export function updateDiscipline(disciplineId: string, patch: Partial<PrototypeDiscipline>) {
   state = {
     ...state,
     disciplines: state.disciplines.map((d) => (d.id === disciplineId ? { ...d, ...patch } : d)),
   };
+  emit();
+}
+
+export function setDisciplineSeedEntries(disciplineId: string, seedEntryIds: string[]) {
+  const orderMap = new Map(seedEntryIds.map((id, idx) => [id, idx + 1]));
+  state = {
+    ...state,
+    entries: state.entries.map((e) =>
+      e.disciplineId === disciplineId
+        ? { ...e, seed: orderMap.get(e.id) }
+        : e
+    ),
+  };
+  syncDisciplineCounts(disciplineId);
   emit();
 }
 

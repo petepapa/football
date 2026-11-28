@@ -22,6 +22,8 @@ import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 type StageTarget = "奖项" | "下一阶段";
+type SeedingMode = "auto_map" | "redraw";
+type StageItemEx = StageItem & { seedingMode?: SeedingMode };
 
 function shuffled<T>(list: T[]) {
   const arr = [...list];
@@ -60,13 +62,14 @@ export function StagesPage() {
   const [advanceCount, setAdvanceCount] = React.useState("3");
   const [crossGroup, setCrossGroup] = React.useState("交叉对阵");
   const [scope, setScope] = React.useState("本设项全部球队");
+  const [seedingMode, setSeedingMode] = React.useState<SeedingMode>("auto_map");
   const [plannedTeamsInput, setPlannedTeamsInput] = React.useState("8");
   const [drawStageId, setDrawStageId] = React.useState<string | null>(null);
   const [drawMethod, setDrawMethod] = React.useState<"auto" | "manual">("auto");
   const [drawSlots, setDrawSlots] = React.useState<Record<string, string>>({});
   const [seedOrder, setSeedOrder] = React.useState<string[]>([]);
   const [rrOrder, setRrOrder] = React.useState<Record<string, string>>({});
-  const [stageItems, setStageItems] = React.useState<StageItem[]>(() => stages);
+  const [stageItems, setStageItems] = React.useState<StageItemEx[]>(() => stages);
   const [editingStageId, setEditingStageId] = React.useState<string | null>(null);
   const [deleteStageId, setDeleteStageId] = React.useState<string | null>(null);
   const { drawnStages } = useDrawState();
@@ -259,6 +262,9 @@ export function StagesPage() {
       target === "下一阶段" ? `下一阶段 · ${isGrouped ? groupAdvance : advanced} 队` : undefined;
     const advanceTeamsVal = target === "下一阶段" ? (isGrouped ? groupAdvance : advanced) : undefined;
 
+    const effectiveSeeding: SeedingMode | undefined =
+      scope !== "本设项全部球队" && format !== "循环赛" ? seedingMode : undefined;
+
     if (editingStageId) {
       setStageItems((prev) =>
         prev.map((s) =>
@@ -269,10 +275,22 @@ export function StagesPage() {
                 format,
                 scope,
                 teams: stageTeams,
+                seedingMode: effectiveSeeding,
                 config: configText,
                 advance: advanceText,
                 advanceTeams: advanceTeamsVal,
-                draw: format === "循环赛" ? undefined : "待抽签落位",
+                draw:
+                  format === "循环赛"
+                    ? undefined
+                    : effectiveSeeding === "auto_map"
+                      ? "按上游规则自动映射（无需重抽）"
+                      : "待抽签落位",
+                status:
+                  effectiveSeeding === "auto_map"
+                    ? "待生成"
+                    : format === "循环赛"
+                      ? "待生成"
+                      : "待抽签",
                 isLast: target === "奖项",
               }
             : s
@@ -285,21 +303,32 @@ export function StagesPage() {
     }
 
     const seq = list.length + 1;
-    const created: StageItem = {
+    const created: StageItemEx = {
       id: `s-custom-${Date.now()}`,
       disciplineId,
       seq,
       name: stageName.trim() || format,
       format,
       scope,
+      seedingMode: effectiveSeeding,
       config: configText,
       rounds: format === "循环赛" ? "按轮次生成" : "按队数自动推算轮次",
       teams: stageTeams,
       advance: advanceText,
       advanceTeams: advanceTeamsVal,
-      draw: format === "循环赛" ? undefined : "待抽签落位",
+      draw:
+        format === "循环赛"
+          ? undefined
+          : effectiveSeeding === "auto_map"
+            ? "按上游规则自动映射（无需重抽）"
+            : "待抽签落位",
       matches: Math.max(1, stageTeams - 1),
-      status: format === "循环赛" ? "待生成" : "待抽签",
+      status:
+        effectiveSeeding === "auto_map"
+          ? "待生成"
+          : format === "循环赛"
+            ? "待生成"
+            : "待抽签",
       isLast: target === "奖项",
     };
     setStageItems((prev) => [
@@ -359,16 +388,18 @@ export function StagesPage() {
     setStageName("淘汰赛");
     setTarget("奖项");
     setScope(list.length > 0 ? "上一阶段晋级球队" : "本设项全部球队");
+    setSeedingMode("auto_map");
     setPlannedTeamsInput(String(actualTeamCount > 0 ? actualTeamCount : (minTeamsBound ?? 8)));
     setOpen(true);
   };
 
-  const openEditStage = (s: StageItem) => {
+  const openEditStage = (s: StageItemEx) => {
     setEditingStageId(s.id);
     setFormat(s.format);
     setStageName(s.name);
     setTarget(s.isLast ? "奖项" : "下一阶段");
     setScope(s.seq === 1 ? "本设项全部球队" : "上一阶段晋级球队");
+    setSeedingMode(s.seedingMode ?? "auto_map");
     setPlannedTeamsInput(String(s.teams));
     if (s.advanceTeams) setAdvanceCount(String(s.advanceTeams));
     setOpen(true);
@@ -475,12 +506,16 @@ export function StagesPage() {
                   </div>
                   {effectiveStatus(s) === "待抽签" && (
                     <div className="mt-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-[11px] leading-relaxed text-amber-800">
-                      比赛占位结构已就绪，点「抽签落位」将真实球队填入签位；落位前即可先排赛程。
+                      {s.seq > 1 && s.seedingMode === "redraw"
+                        ? "已设为「晋级后重新抽签」，上一阶段决出晋级球队后可点「抽签落位」完成二次抽签。"
+                        : "比赛占位结构已就绪，点「抽签落位」将真实球队填入签位；落位前即可先排赛程。"}
                     </div>
                   )}
                   {s.status === "待生成" && (
                     <div className="mt-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-[11px] leading-relaxed text-amber-800">
-                      比赛占位已建好，上一阶段决出晋级球队后可点「确认对阵」填入真实球队。
+                      {s.seq > 1 && s.format !== "循环赛" && s.seedingMode !== "redraw"
+                        ? "已按上游名次/交叉规则自动映射占位，上一阶段完赛后自动回填真实球队（无需二次抽签；如需微调可点「对阵」互换签位）。"
+                        : "比赛占位已建好，上一阶段决出晋级球队后可点「确认对阵」填入真实球队。"}
                     </div>
                   )}
                 </div>
@@ -489,12 +524,14 @@ export function StagesPage() {
                     <Pencil className="h-3.5 w-3.5" />
                     编辑
                   </Button>
-                  {effectiveStatus(s) === "已生成" && s.format !== "循环赛" && (
-                    <Button size="sm" variant="ghost" onClick={() => openGenerate(s.id)}>
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      重抽
-                    </Button>
-                  )}
+                  {effectiveStatus(s) === "已生成" &&
+                    s.format !== "循环赛" &&
+                    (s.seq === 1 || s.seedingMode === "redraw") && (
+                      <Button size="sm" variant="ghost" onClick={() => openGenerate(s.id)}>
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        重抽
+                      </Button>
+                    )}
                   <Button
                     size="sm"
                     variant="ghost"
@@ -503,11 +540,12 @@ export function StagesPage() {
                     对阵
                     <ChevronRight className="h-3.5 w-3.5" />
                   </Button>
-                  {effectiveStatus(s) !== "已生成" && (
-                    <Button size="sm" onClick={() => openGenerate(s.id)}>
-                      {s.format === "循环赛" ? "确认对阵" : "抽签落位"}
-                    </Button>
-                  )}
+                  {effectiveStatus(s) !== "已生成" &&
+                    !(s.seq > 1 && s.format !== "循环赛" && s.seedingMode !== "redraw") && (
+                      <Button size="sm" onClick={() => openGenerate(s.id)}>
+                        {s.format === "循环赛" ? "确认对阵" : "抽签落位"}
+                      </Button>
+                    )}
                 </div>
               </CardContent>
             </Card>
@@ -560,6 +598,10 @@ export function StagesPage() {
               </div>
               <div>
                 淘汰赛抽签支持自动或录入线下签位，种子先落分散签位；循环赛不抽对手，只确认序号。
+              </div>
+              <div>
+                <span className="font-medium text-foreground">首阶段与非首阶段落位区分：</span>
+                首阶段无上游名次，淘汰赛/分组循环需执行「抽签落位」；非首阶段默认按上游名次/交叉规则自动映射占位，上游完赛即自动回填，无需二次抽签。若需防默契球或应对非对称出线（如 3 组出 8 队），可在新建/编辑非首阶段时切换为「晋级后重新抽签」。
               </div>
               <div>
                 阶段只填「晋级队数」：留 1 队即打到冠军，留 N 队就打到达标的那一轮；轮次由系统按队数推算，不手填。
@@ -669,19 +711,31 @@ export function StagesPage() {
               </div>
             )}
 
+            {scope !== "本设项全部球队" && format !== "循环赛" && (
+              <div className="grid gap-1.5">
+                <Label>非首阶段落位方式</Label>
+                <Select
+                  value={seedingMode}
+                  onChange={(e) => setSeedingMode(e.target.value as SeedingMode)}
+                >
+                  <option value="auto_map">按上游规则自动映射（默认，无需重抽）</option>
+                  <option value="redraw">晋级后重新抽签（防默契球 / 非对称出线）</option>
+                </Select>
+                <p className="text-[10.5px] leading-relaxed text-muted-foreground">
+                  {seedingMode === "auto_map"
+                    ? "默认按上游名次/交叉对阵规则自动填入占位，上一阶段完赛后自动回填真实球队；如需微调可直接在对阵图互换签位。"
+                    : "用于小组赛后防默契球或 3 组出 8 队等非对称出线场景；上一阶段决出晋级名单后，点「抽签落位」完成二次抽签。"}
+                </p>
+              </div>
+            )}
+
             {format === "淘汰赛" && (
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-1.5">
-                  <Label>种子队</Label>
-                  <Input defaultValue="四9、四4、四1" />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label>三四名决赛</Label>
-                  <Select value={thirdPlace} onChange={(e) => setThirdPlace(e.target.value)}>
-                    <option>设季军赛</option>
-                    <option>不设</option>
-                  </Select>
-                </div>
+              <div className="grid gap-1.5">
+                <Label>三四名决赛</Label>
+                <Select value={thirdPlace} onChange={(e) => setThirdPlace(e.target.value)}>
+                  <option>设季军赛</option>
+                  <option>不设</option>
+                </Select>
               </div>
             )}
 
@@ -705,37 +759,31 @@ export function StagesPage() {
             )}
 
             {format === "分组循环" && (
-              <>
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="grid gap-1.5">
-                    <Label>分组数</Label>
-                    <Select value={groupCount} onChange={(e) => setGroupCount(e.target.value)}>
-                      <option>2</option>
-                      <option>3</option>
-                      <option>4</option>
-                    </Select>
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label>每组出线</Label>
-                    <Select value={advancePerGroup} onChange={(e) => setAdvancePerGroup(e.target.value)}>
-                      <option>1</option>
-                      <option>2</option>
-                      <option>3</option>
-                    </Select>
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label>出线方式</Label>
-                    <Select value={crossGroup} onChange={(e) => setCrossGroup(e.target.value)}>
-                      <option>交叉对阵</option>
-                      <option>同组对阵</option>
-                    </Select>
-                  </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="grid gap-1.5">
+                  <Label>分组数</Label>
+                  <Select value={groupCount} onChange={(e) => setGroupCount(e.target.value)}>
+                    <option>2</option>
+                    <option>3</option>
+                    <option>4</option>
+                  </Select>
                 </div>
                 <div className="grid gap-1.5">
-                  <Label>种子队</Label>
-                  <Input defaultValue="四9、四4" />
+                  <Label>每组出线</Label>
+                  <Select value={advancePerGroup} onChange={(e) => setAdvancePerGroup(e.target.value)}>
+                    <option>1</option>
+                    <option>2</option>
+                    <option>3</option>
+                  </Select>
                 </div>
-              </>
+                <div className="grid gap-1.5">
+                  <Label>出线方式</Label>
+                  <Select value={crossGroup} onChange={(e) => setCrossGroup(e.target.value)}>
+                    <option>交叉对阵</option>
+                    <option>同组对阵</option>
+                  </Select>
+                </div>
+              </div>
             )}
 
             <div className="grid gap-1.5">
