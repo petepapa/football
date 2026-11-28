@@ -7,7 +7,6 @@ import {
   ClipboardList,
   LayoutDashboard,
   ListChecks,
-  Megaphone,
   Network,
   Settings2,
   Trophy,
@@ -24,25 +23,23 @@ export type PageId =
   | "competitions"
   | "discipline"
   | "entries"
-  | "roster"
   | "stages"
   | "bracket"
   | "schedule"
-  | "handbook"
-  | "publish";
+  | "registration"
+  | "handbook";
 
 export const pageMeta: Record<PageId, { title: string; subtitle: string; path: string }> = {
   dashboard: { title: "工作台", subtitle: "赛前总览与待办", path: "/dashboard" },
-  season: { title: "赛事资料", subtitle: "赛季信息、场地、时段与禁赛日", path: "/season" },
+  season: { title: "赛事资料", subtitle: "赛季基本信息与封面（场地与时段可在排期时就地管理）", path: "/season" },
   competitions: { title: "比赛设项", subtitle: "赛事容器与设项列表", path: "/competitions" },
   discipline: { title: "设项配置", subtitle: "年级、性别、人制与竞赛规则", path: "/discipline" },
-  entries: { title: "参赛单位", subtitle: "勾选班级生成参赛队", path: "/entries" },
-  roster: { title: "名单管理", subtitle: "报名审核、名单锁定与变更日志", path: "/roster" },
-  stages: { title: "阶段与编排", subtitle: "建阶段、选赛制、生成比赛", path: "/stages" },
-  bracket: { title: "对阵图", subtitle: "按轮次层级查看对阵与占位", path: "/bracket" },
-  schedule: { title: "赛程排期", subtitle: "比赛日、时段、场地与冲突校验", path: "/schedule" },
-  handbook: { title: "秩序册", subtitle: "设项 / 赛季两级，草稿水印与版本", path: "/handbook" },
-  publish: { title: "报名分发", subtitle: "报名入口、进度与催报名", path: "/publish" },
+  entries: { title: "参赛球队", subtitle: "勾选班级生成参赛球队、指定领队与种子", path: "/entries" },
+  stages: { title: "阶段与编排", subtitle: "建阶段生成比赛骨架，再抽签落位或确认对阵", path: "/stages" },
+  bracket: { title: "对阵图", subtitle: "按轮次层级查看对阵、签位与赛程时间", path: "/bracket" },
+  schedule: { title: "赛程排期", subtitle: "比赛日、时段、场地排期与冲突校验", path: "/schedule" },
+  registration: { title: "报名管理", subtitle: "三种录入方式、领队分发催报与设项报名截止", path: "/registration" },
+  handbook: { title: "秩序册", subtitle: "开赛前最终产物 · 设项 / 赛季两级导出", path: "/handbook" },
 };
 
 const navGroups: { label: string; items: { id: PageId; label: string; icon: React.ElementType }[] }[] = [
@@ -51,17 +48,16 @@ const navGroups: { label: string; items: { id: PageId; label: string; icon: Reac
     items: [{ id: "dashboard", label: "工作台", icon: LayoutDashboard }],
   },
   {
-    label: "赛前准备",
+    label: "赛事建项",
     items: [
       { id: "season", label: "赛事资料", icon: CalendarRange },
       { id: "competitions", label: "比赛设项", icon: Trophy },
       { id: "discipline", label: "设项配置", icon: Settings2 },
-      { id: "entries", label: "参赛单位", icon: Users },
-      { id: "roster", label: "名单管理", icon: ClipboardList },
+      { id: "entries", label: "参赛球队", icon: Users },
     ],
   },
   {
-    label: "编排",
+    label: "编排赛程",
     items: [
       { id: "stages", label: "阶段与编排", icon: ListChecks },
       { id: "bracket", label: "对阵图", icon: Network },
@@ -69,11 +65,12 @@ const navGroups: { label: string; items: { id: PageId; label: string; icon: Reac
     ],
   },
   {
-    label: "发布",
-    items: [
-      { id: "handbook", label: "秩序册", icon: BookOpen },
-      { id: "publish", label: "报名分发", icon: Megaphone },
-    ],
+    label: "报名管理",
+    items: [{ id: "registration", label: "报名管理", icon: ClipboardList }],
+  },
+  {
+    label: "赛前产物",
+    items: [{ id: "handbook", label: "秩序册", icon: BookOpen }],
   },
 ];
 
@@ -166,8 +163,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <nav className="flex items-center gap-1">
               {[
-                { label: "赛前", hint: "编排与报名", active: true },
-                { label: "赛中", hint: "成绩与晋级", active: false },
+                { label: "赛前", hint: "建项·编排·报名·出册", active: true },
+                { label: "赛中", hint: "检录·记录·认证", active: false },
                 { label: "赛事结束", hint: "表彰与总结", active: false },
               ].map((stage) => (
                 <button
@@ -177,9 +174,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   title={stage.active ? undefined : "下一批原型提供"}
                   className={cn(
                     "rounded-md px-2.5 py-1 text-left transition-colors",
-                    stage.active
-                      ? "bg-primary/10 text-primary"
-                      : "text-muted-foreground/50"
+                    stage.active ? "bg-primary/10 text-primary" : "text-muted-foreground/50"
                   )}
                 >
                   <span className="block text-[12px] font-medium leading-tight">{stage.label}</span>

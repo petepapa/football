@@ -143,7 +143,7 @@ export const disciplines: Discipline[] = gradeConfig.map((g, i) => ({
   matches: g.matches,
 }));
 
-const leaderNames = ["王敏", "李强", "张丽", "陈晨", "刘洋", "赵磊", "孙婷", "周jerry", "吴倩", "郑伟"];
+const leaderNames = ["王敏", "李强", "张丽", "陈晨", "刘洋", "赵磊", "孙婷", "周明", "吴倩", "郑伟"];
 const coachNames = ["李教练", "张教练", "赵教练", "陈教练"];
 
 export const entries: Entry[] = gradeConfig.flatMap((g, gi) =>
@@ -301,8 +301,8 @@ export const matches: MatchItem[] = [
   { id: "m16", disciplineId: "d1", stageId: "s2", stage: "淘汰赛", round: "8 进 4", code: "Q", home: "三3", away: "三6", date: "11-27", time: "16:50", venue: "西场地", status: "scheduled" },
   { id: "m17", disciplineId: "d2", stageId: "s6", stage: "淘汰赛", round: "半决赛", code: "R", home: "胜 E", away: "胜 F", date: "11-30", time: "11:20", venue: "东场地", status: "placeholder" },
   { id: "m18", disciplineId: "d2", stageId: "s6", stage: "淘汰赛", round: "半决赛", code: "S", home: "胜 G", away: "胜 H", date: "11-30", time: "11:20", venue: "西场地", status: "placeholder" },
-  { id: "m19", disciplineId: "d3", stageId: "s3", stage: "淘汰赛", round: "半决赛", code: "T", home: "胜 J", away: "五3", date: "12-01", time: "11:20", venue: "东场地", status: "placeholder" },
-  { id: "m20", disciplineId: "d3", stageId: "s3", stage: "淘汰赛", round: "半决赛", code: "U", home: "胜 L", away: "胜 M", date: "12-01", time: "11:20", venue: "西场地", status: "placeholder" },
+  { id: "m19", disciplineId: "d3", stageId: "s3", stage: "淘汰赛", round: "半决赛", code: "T", home: "胜 J", away: "五3", status: "placeholder" },
+  { id: "m20", disciplineId: "d3", stageId: "s3", stage: "淘汰赛", round: "半决赛", code: "U", home: "胜 L", away: "胜 M", status: "placeholder" },
   { id: "m21", disciplineId: "d4", stageId: "s5", stage: "循环赛", round: "第 1 轮", code: "V", home: "胜 B", away: "胜 C", date: "12-01", time: "16:50", venue: "东场地", status: "placeholder" },
   { id: "m22", disciplineId: "d4", stageId: "s5", stage: "循环赛", round: "第 2 轮", code: "W", home: "胜 C", away: "胜 D", date: "12-02", time: "16:50", venue: "东场地", status: "placeholder" },
   { id: "m23", disciplineId: "d4", stageId: "s5", stage: "循环赛", round: "第 3 轮", code: "X", home: "胜 D", away: "胜 B", date: "12-03", time: "16:50", venue: "东场地", status: "placeholder" },
@@ -317,11 +317,11 @@ export const matches: MatchItem[] = [
 ];
 
 export const todos = [
-  { id: "t1", type: "名单审核", text: "四年级 4 个班提交了名单，待审核", page: "roster", urgent: true },
-  { id: "t2", type: "排期", text: "五年级半决赛 2 场尚未安排时间", page: "schedule", urgent: true },
-  { id: "t3", type: "编排", text: "六年级循环赛阶段待生成", page: "stages", urgent: false },
-  { id: "t4", type: "秩序册", text: "四年级名单锁定后可生成正式版", page: "handbook", urgent: false },
-  { id: "t5", type: "报名", text: "六年级 6 个班尚未收到报名", page: "publish", urgent: false },
+  { id: "t1", type: "报名管理", text: "四年级 4 个班提交了名单，待审核锁定", page: "registration?entry=e2-6", urgent: true },
+  { id: "t2", type: "赛程排期", text: "五年级半决赛 2 场尚未安排时间", page: "schedule?view=unscheduled", urgent: true },
+  { id: "t3", type: "阶段编排", text: "六年级淘汰赛待抽签落位、循环赛待确认对阵", page: "stages/d4", urgent: false },
+  { id: "t4", type: "报名催报", text: "五、六年级仍有未提交班级待提醒领队", page: "registration?tab=distribute&discipline=d4", urgent: false },
+  { id: "t5", type: "赛前产物", text: "四年级名单锁定后可生成正式版秩序册", page: "handbook?discipline=d2", urgent: false },
 ];
 
 export const handbookVersions = [

@@ -1,4 +1,4 @@
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Info } from "lucide-react";
 import { guideFor, prototypeNav } from "@/lib/guides";
 import { cn } from "@/lib/utils";
@@ -38,17 +38,27 @@ export function PrototypeFooter() {
         </div>
 
         <div className="grid content-start gap-3">
-          <div className="text-[12px] font-semibold">页面清单</div>
+          <div className="text-[12px] font-semibold">页面清单（点击直达）</div>
           <div className="flex flex-wrap gap-x-3 gap-y-1.5">
-            {prototypeNav.map((item) => (
-              <span key={item.path} className="text-[11px] text-muted-foreground">
-                {item.label}
-                <span className="ml-1 font-mono text-[10px] text-muted-foreground/60">{item.path}</span>
-              </span>
-            ))}
+            {prototypeNav.map((item) => {
+              const active = pathname === item.path || pathname.startsWith(`${item.path}/`);
+              return (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  className={cn(
+                    "text-[11px] transition-colors hover:text-primary",
+                    active ? "font-medium text-primary" : "text-muted-foreground"
+                  )}
+                >
+                  {item.label}
+                  <span className="ml-1 font-mono text-[10px] opacity-60">{item.path}</span>
+                </Link>
+              );
+            })}
           </div>
           <div className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground/70">
-            数据为汉峪小学第四届「校长杯」模拟数据，仅用于流程评审，不接后端。
+            数据为汉峪小学第四届「校长杯」模拟数据，支持内存态交互演示，刷新后重置。
           </div>
         </div>
       </div>

@@ -3,17 +3,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 
 const pages = [
-  ["/dashboard", "工作台", "赛前总览、待办与四项统计"],
-  ["/season", "赛事资料", "场地、可比赛时段、禁赛日"],
+  ["/dashboard", "工作台", "赛前总览、待办与四段进度"],
+  ["/season", "赛事资料", "赛季基本信息、封面与资源摘要"],
   ["/competitions", "比赛设项", "赛事容器与设项列表"],
   ["/discipline/:id?", "设项配置", "年级（可跨年级）、性别、人制、竞赛规则"],
-  ["/entries/:id?", "参赛单位", "勾选班级生成参赛队、领队与教练"],
-  ["/roster/:entryId?", "名单管理", "审核、锁定校验、变更日志"],
-  ["/stages/:id?", "阶段与编排", "建阶段、生成比赛、模板复用"],
-  ["/bracket/:id?", "对阵图", "轮次层级、种子、占位符"],
-  ["/schedule", "赛程排期", "比赛日 / 时段 / 场地 / 冲突"],
-  ["/handbook", "秩序册", "两级产物、草稿水印、版本"],
-  ["/publish", "报名分发", "报名入口、进度、催报名"],
+  ["/entries/:id?", "参赛球队", "勾选班级生成球队、领队（班主任）、教练（选填）与种子"],
+  ["/stages/:id?", "阶段与编排", "建阶段生成比赛骨架、抽签落位 / 确认对阵"],
+  ["/bracket/:id?", "对阵图", "淘汰赛轮次树、循环赛列表与首列冻结交锋矩阵"],
+  ["/schedule", "赛程排期", "比赛日 / 时段 / 并行场地网格、资源池抽屉与冲突阻断"],
+  ["/registration", "报名管理", "Excel 导入 / 逐个添加 / 领队 H5 收集、催报与设项一键截止"],
+  ["/handbook", "秩序册", "设项 / 赛季两级导出、姓名脱敏（*）与最近导出记录"],
 ];
 
 const stack = [
@@ -31,8 +30,8 @@ export function DocsPage() {
       <div>
         <h1 className="text-[20px] font-semibold tracking-tight">开发文档</h1>
         <p className="mt-1 max-w-[760px] text-[12.5px] leading-relaxed text-muted-foreground">
-          本原型覆盖校园足球赛事平台的赛前完整链路：赛事资料 → 比赛设项 → 参赛单位 → 名单 → 阶段编排 → 对阵 →
-          赛程 → 秩序册 → 报名分发。所有页面均为真实路由，可直接复制链接分享。
+          本原型覆盖校园足球赛事平台的赛前完整链路：赛事建项（赛事资料 / 比赛设项 / 设项配置 / 参赛球队）→
+          编排赛程（阶段与编排 / 对阵图 / 赛程排期）与报名管理（并行）→ 赛前产物（秩序册）。所有页面均为真实路由，可直接复制链接分享。
         </p>
       </div>
 

@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Check } from "lucide-react";
+import { Check, Save } from "lucide-react";
+import { DisciplineSwitcher } from "@/components/layout/DisciplineSwitcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,7 +9,9 @@ import { Input, Select } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { disciplines, publishStats } from "@/lib/data";
+import { publishStats } from "@/lib/data";
+import { updateDiscipline, usePrototypeState } from "@/lib/prototypeStore";
+import { toast } from "@/lib/toast";
 
 const allGrades = ["一年级", "二年级", "三年级", "四年级", "五年级", "六年级"];
 
@@ -19,61 +22,117 @@ const statusLabel: Record<string, { label: string; variant: "success" | "warning
   draft: { label: "草稿", variant: "muted" },
 };
 
+const minPlayersByFormat: Record<string, string> = {
+  五人制: "五人制 3 人",
+  七人制: "七人制 5 人",
+  八人制: "八人制 5 人",
+  十一人制: "十一人制 7 人",
+};
+
 export function DisciplinePage() {
   const navigate = useNavigate();
   const { disciplineId = "d2" } = useParams();
-  const [grades, setGrades] = React.useState<string[]>(["四年级"]);
-  const [gender, setGender] = React.useState("混合");
-  const [format, setFormat] = React.useState("五人制");
-  const [allowMulti, setAllowMulti] = React.useState(false);
-  const [penalty, setPenalty] = React.useState(true);
-  const [name, setName] = React.useState("四年级混合五人制");
+  const { disciplines, entries } = usePrototypeState();
 
-  const current = disciplines.find((d) => d.id === disciplineId) ?? disciplines[1];
+  const current = disciplines.find((d) => d.id === disciplineId) ?? disciplines[0];
   const currentIndex = Math.max(0, disciplines.findIndex((d) => d.id === current.id));
+  const dEntries = entries.filter((e) => e.disciplineId === current.id);
+  const dLocked = dEntries.filter((e) => e.rosterStatus === "locked").length;
   const gradeStat = publishStats.byGrade[currentIndex];
+  const submitted = gradeStat
+    ? Math.max(gradeStat.submitted, dLocked)
+    : dEntries.filter((e) => e.rosterStatus !== "pending").length;
+
+  const [grades, setGrades] = React.useState<string[]>(current.grades);
+  const [gender, setGender] = React.useState<"男子" | "女子" | "混合">(current.gender);
+  const [format, setFormat] = React.useState(current.format);
+  const [allowMulti, setAllowMulti] = React.useState(Boolean(current.allowMulti));
+  const [penalty, setPenalty] = React.useState(true);
+  const [name, setName] = React.useState(current.name);
+  const [seedsText, setSeedsText] = React.useState(current.seeds.join("、"));
+  const [duration, setDuration] = React.useState("2 × 12 分钟");
 
   React.useEffect(() => {
-    const d = disciplines.find((x) => x.id === disciplineId);
-    if (!d) return;
-    setGrades(d.grades);
-    setGender(d.gender);
-    setFormat(d.format);
-  }, [disciplineId]);
+    setGrades(current.grades);
+    setGender(current.gender);
+    setFormat(current.format);
+    setAllowMulti(Boolean(current.allowMulti));
+    setName(current.name);
+    setSeedsText(current.seeds.join("、"));
+  }, [current.id]);
 
   const toggleGrade = (g: string) => {
-    setGrades((prev) => (prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]));
+    setGrades((prev) => {
+      const next = prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g];
+      const ordered = allGrades.filter((x) => next.includes(x));
+      const gradeText = ordered.length ? `${ordered.map((x) => x.replace("年级", "")).join("、")}年级` : "未选年级";
+      setName(`${gradeText}${gender}${format}`);
+      return ordered;
+    });
   };
 
-  React.useEffect(() => {
-    const gradeText = grades.length ? grades.map((g) => g.replace("年级", "")).join("、") + "年级" : "未选年级";
-    setName(`${gradeText}${gender}${format}`);
-  }, [grades, gender, format]);
+  const handleGenderChange = (next: "男子" | "女子" | "混合") => {
+    setGender(next);
+    const gradeText = grades.length ? `${grades.map((x) => x.replace("年级", "")).join("、")}年级` : "未选年级";
+    setName(`${gradeText}${next}${format}`);
+  };
+
+  const handleFormatChange = (next: string) => {
+    setFormat(next);
+    const gradeText = grades.length ? `${grades.map((x) => x.replace("年级", "")).join("、")}年级` : "未选年级";
+    setName(`${gradeText}${gender}${next}`);
+  };
+
+  const saveConfig = (nextPath?: string) => {
+    if (grades.length === 0) {
+      toast.warning("请至少选择一个适用年级");
+      return;
+    }
+    const parsedSeeds = seedsText
+      .split(/[、,，\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    updateDiscipline(current.id, {
+      name: name.trim() || current.name,
+      grades,
+      gender,
+      format,
+      allowMulti,
+      seeds: parsedSeeds,
+    });
+    toast.success(`已保存「${name.trim() || current.name}」配置`);
+    if (nextPath) navigate(nextPath);
+  };
+
+  const st = statusLabel[current.status] ?? statusLabel.draft;
 
   return (
     <div className="grid gap-5">
-      <Card className="surface">
-        <CardContent className="flex items-center justify-between gap-3 p-4">
-          <div className="flex items-center gap-2">
-            <Select
-              value={disciplineId}
-              onChange={(e) => navigate(`/discipline/${e.target.value}`)}
-              className="w-[210px]"
-            >
-              {disciplines.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </Select>
-            <Badge variant="secondary">{current.teams} 支参赛队</Badge>
-            <Badge variant={statusLabel[current.status].variant}>{statusLabel[current.status].label}</Badge>
-          </div>
-          <Button size="sm" variant="outline" onClick={() => navigate("/competitions")}>
-            返回设项列表
-          </Button>
-        </CardContent>
-      </Card>
+      <DisciplineSwitcher
+        value={current.id}
+        onChange={(id) => navigate(`/discipline/${id}`)}
+        hint="每个设项独立配置年级、人制与竞赛规则，请逐个确认"
+        badgeFor={(id) => {
+          const d = disciplines.find((x) => x.id === id);
+          if (!d) return undefined;
+          const cnt = entries.filter((e) => e.disciplineId === id).length;
+          return {
+            text: `${cnt} 队`,
+            tone: d.status === "ready" ? "success" : cnt > 0 ? "warning" : "muted",
+          };
+        }}
+        rightExtra={
+          <>
+            <Button size="sm" variant="outline" onClick={() => navigate("/competitions")}>
+              返回设项列表
+            </Button>
+            <Button size="sm" onClick={() => saveConfig()}>
+              <Save className="h-3.5 w-3.5" />
+              保存配置
+            </Button>
+          </>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.6fr_1fr]">
         <div className="grid gap-5">
@@ -113,15 +172,18 @@ export function DisciplinePage() {
               <div className="grid grid-cols-3 gap-3">
                 <div className="grid gap-1.5">
                   <Label>性别</Label>
-                  <Select value={gender} onChange={(e) => setGender(e.target.value)}>
-                    <option>男子</option>
-                    <option>女子</option>
-                    <option>混合</option>
+                  <Select
+                    value={gender}
+                    onChange={(e) => handleGenderChange(e.target.value as "男子" | "女子" | "混合")}
+                  >
+                    <option value="男子">男子</option>
+                    <option value="女子">女子</option>
+                    <option value="混合">混合</option>
                   </Select>
                 </div>
                 <div className="grid gap-1.5">
                   <Label>比赛形式</Label>
-                  <Select value={format} onChange={(e) => setFormat(e.target.value)}>
+                  <Select value={format} onChange={(e) => handleFormatChange(e.target.value)}>
                     <option>五人制</option>
                     <option>七人制</option>
                     <option>八人制</option>
@@ -130,7 +192,7 @@ export function DisciplinePage() {
                 </div>
                 <div className="grid gap-1.5">
                   <Label>单场时长</Label>
-                  <Input defaultValue="2 × 12 分钟" />
+                  <Input value={duration} onChange={(e) => setDuration(e.target.value)} />
                 </div>
               </div>
 
@@ -170,10 +232,17 @@ export function DisciplinePage() {
                 <div>
                   <div className="text-[12.5px] font-medium">允许多队</div>
                   <div className="mt-0.5 text-[11px] text-muted-foreground">
-                    开启后同一班级可报 A / B 队，队标自动递增。默认关闭。
+                    开启后在「参赛单位」页可为同一班级添加 B 队 / C 队，队标自动递增。默认关闭。
                   </div>
                 </div>
-                <Switch checked={allowMulti} onCheckedChange={setAllowMulti} />
+                <Switch
+                  checked={allowMulti}
+                  onCheckedChange={(checked) => {
+                    setAllowMulti(checked);
+                    updateDiscipline(current.id, { allowMulti: checked });
+                    toast.info(checked ? "已开启一班多队，可在参赛单位页为班级加队" : "已关闭一班多队");
+                  }}
+                />
               </div>
             </CardContent>
           </Card>
@@ -194,7 +263,11 @@ export function DisciplinePage() {
                 </div>
                 <div className="grid gap-1.5">
                   <Label>种子队</Label>
-                  <Input defaultValue="四9、四4、四1" />
+                  <Input
+                    value={seedsText}
+                    onChange={(e) => setSeedsText(e.target.value)}
+                    placeholder="无种子队（多个用顿号分隔）"
+                  />
                 </div>
                 <div className="grid gap-1.5">
                   <Label>弃权判罚比分</Label>
@@ -206,7 +279,7 @@ export function DisciplinePage() {
                 </div>
                 <div className="grid gap-1.5">
                   <Label>最低开赛人数</Label>
-                  <Input defaultValue="五人制 3 人" />
+                  <Input value={minPlayersByFormat[format] ?? "五人制 3 人"} readOnly className="bg-muted/40" />
                 </div>
               </div>
 
@@ -223,7 +296,7 @@ export function DisciplinePage() {
           </Card>
         </div>
 
-        <div className="grid content-start gap-4">
+        <div className="grid content-start gap-4 xl:sticky xl:top-[120px] xl:self-start">
           <Card className="surface">
             <CardHeader className="pb-4">
               <CardTitle>设项摘要</CardTitle>
@@ -248,18 +321,18 @@ export function DisciplinePage() {
                 </div>
                 <div>
                   <div className="text-[11px] text-muted-foreground">参赛队</div>
-                  <div className="mt-0.5">{current.teams} 支（已登记）</div>
+                  <div className="mt-0.5">{dEntries.length} 支（已登记）</div>
                 </div>
               </div>
               <div className="rounded-lg bg-muted/60 px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
                 当前阶段配置：{current.stages}。一个阶段一次性生成该赛制下的全部轮次，规则修改会影响后续生成的比赛，
                 已开赛的阶段不受影响。
               </div>
-              <Button className="w-full" onClick={() => navigate(`/entries/${disciplineId}`)}>
-                保存并去登记参赛单位
+              <Button className="w-full" onClick={() => saveConfig(`/entries/${current.id}`)}>
+                保存并去确认参赛球队
               </Button>
-              <Button variant="outline" className="w-full" onClick={() => navigate(`/stages/${disciplineId}`)}>
-                前往阶段与编排
+              <Button variant="outline" className="w-full" onClick={() => saveConfig(`/stages/${current.id}`)}>
+                保存并前往阶段与编排
               </Button>
             </CardContent>
           </Card>
@@ -268,19 +341,23 @@ export function DisciplinePage() {
             <CardContent className="grid gap-2 p-4">
               <div className="flex items-center justify-between">
                 <span className="text-[12px] text-muted-foreground">状态</span>
-                <Badge variant={statusLabel[current.status].variant}>{statusLabel[current.status].label}</Badge>
+                <Badge variant={st.variant}>{st.label}</Badge>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[12px] text-muted-foreground">报名进度</span>
                 <span className="text-[12px]">
-                  {gradeStat.submitted} / {gradeStat.total}
+                  {submitted} / {dEntries.length}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[12px] text-muted-foreground">名单锁定</span>
                 <span className="text-[12px]">
-                  {gradeStat.locked} / {gradeStat.total}
+                  {dLocked} / {dEntries.length}
                 </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] text-muted-foreground">一班多队</span>
+                <Badge variant={allowMulti ? "info" : "muted"}>{allowMulti ? "已开启" : "已关闭"}</Badge>
               </div>
             </CardContent>
           </Card>

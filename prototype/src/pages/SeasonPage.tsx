@@ -1,5 +1,7 @@
 import * as React from "react";
-import { ImagePlus, Pencil, Plus } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { ArrowRight, CalendarClock, ImagePlus, MapPin, Pencil, ShieldBan, SlidersHorizontal } from "lucide-react";
+import { ResourcePoolDialog } from "@/components/layout/ResourcePoolDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,14 +15,19 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { blackouts, season, timeSlots, venues } from "@/lib/data";
+import { season } from "@/lib/data";
+import { usePrototypeState } from "@/lib/prototypeStore";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 const WEEKDAYS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
-/** 连续三天以上合并为「周一至周五」，短段用顿号 */
+const COVER_THEMES = [
+  { label: "绿茵深青", bg: "from-emerald-900 via-emerald-700 to-emerald-500" },
+  { label: "阳光赛场", bg: "from-teal-900 via-emerald-800 to-lime-600" },
+  { label: "夜战灯光", bg: "from-slate-900 via-emerald-900 to-teal-700" },
+];
+
 function formatWeekdays(days: string[]) {
   if (days.length === 0) return "未设置";
   const sorted = WEEKDAYS.filter((d) => days.includes(d));
@@ -49,8 +56,11 @@ function formatWeekdays(days: string[]) {
 }
 
 export function SeasonPage() {
-  const [tab, setTab] = React.useState("venues");
+  const navigate = useNavigate();
+  const { venues, timeSlots, blackouts } = usePrototypeState();
   const [editOpen, setEditOpen] = React.useState(false);
+  const [resourceOpen, setResourceOpen] = React.useState(false);
+  const [coverIdx, setCoverIdx] = React.useState(0);
 
   const initial = {
     name: season.name,
@@ -71,13 +81,14 @@ export function SeasonPage() {
   const saveEdit = () => {
     setInfo({ ...draft, days: WEEKDAYS.filter((d) => draft.days.includes(d)) });
     setEditOpen(false);
+    toast.success("赛事资料已更新");
   };
 
   return (
     <div className="grid gap-5">
       <Card className="surface">
         <CardHeader className="flex-row items-center justify-between pb-4">
-          <CardTitle>赛事资料</CardTitle>
+          <CardTitle>赛季基本信息</CardTitle>
           <Button size="sm" variant="outline" onClick={openEdit}>
             <Pencil className="h-3.5 w-3.5" />
             编辑
@@ -91,7 +102,7 @@ export function SeasonPage() {
               ["起止日期", `${info.start} 至 ${info.end}`],
               ["主办学校", info.school],
               ["学校名称（落款）", info.signature],
-              ["比赛日", formatWeekdays(info.days)],
+              ["默认比赛日", formatWeekdays(info.days)],
             ].map(([k, v]) => (
               <div key={k}>
                 <div className="text-[11px] text-muted-foreground">{k}</div>
@@ -102,14 +113,28 @@ export function SeasonPage() {
 
           <div>
             <div className="text-[11px] text-muted-foreground">赛事封面</div>
-            <div className="relative mt-2 aspect-video w-full overflow-hidden rounded-lg bg-gradient-to-br from-emerald-900 via-emerald-700 to-emerald-500">
+            <div
+              className={cn(
+                "relative mt-2 aspect-video w-full overflow-hidden rounded-lg bg-gradient-to-br transition-all",
+                COVER_THEMES[coverIdx].bg
+              )}
+            >
               <div className="absolute inset-0 bg-[radial-gradient(circle_at_28%_22%,rgba(255,255,255,0.28),transparent_58%)]" />
               <div className="absolute bottom-2.5 left-3 right-3">
-                <div className="text-[10px] text-white/70">2026 秋季</div>
-                <div className="text-[12px] font-semibold text-white">校园足球赛季</div>
+                <div className="text-[10px] text-white/70">2026 秋季 · {COVER_THEMES[coverIdx].label}</div>
+                <div className="text-[12px] font-semibold text-white">{info.name}</div>
               </div>
             </div>
-            <Button size="sm" variant="outline" className="mt-2 w-full">
+            <Button
+              size="sm"
+              variant="outline"
+              className="mt-2 w-full"
+              onClick={() => {
+                const next = (coverIdx + 1) % COVER_THEMES.length;
+                setCoverIdx(next);
+                toast.info(`已切换封面样式：${COVER_THEMES[next].label}`);
+              }}
+            >
               <ImagePlus className="h-3.5 w-3.5" />
               更换封面
             </Button>
@@ -120,105 +145,77 @@ export function SeasonPage() {
         </CardContent>
       </Card>
 
+      {/* 轻量资源摘要：建赛不强迫配置，排期时也可就地调整 */}
       <Card className="surface">
-        <CardHeader className="flex-row items-center justify-between pb-4">
-          <CardTitle>资源池</CardTitle>
-          <Button size="sm" variant="outline">
-            <Plus className="h-3.5 w-3.5" />
-            新增
-          </Button>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-4">
+          <div>
+            <CardTitle>赛季共享资源（已预设默认值）</CardTitle>
+            <p className="mt-1 text-[11.5px] text-muted-foreground">
+              建赛阶段无需逐项维护，也可在「赛程排期」页右上角随排随改。
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => setResourceOpen(true)}>
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              调整场地与时段
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => navigate("/schedule")}>
+              前往赛程排期
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </CardHeader>
-        <CardContent>
-          <Tabs value={tab} onValueChange={setTab}>
-            <TabsList>
-              <TabsTrigger value="venues">场地</TabsTrigger>
-              <TabsTrigger value="slots">可比赛时段</TabsTrigger>
-              <TabsTrigger value="blackouts">禁赛日</TabsTrigger>
-            </TabsList>
+        <CardContent className="grid gap-3 md:grid-cols-3">
+          <div className="rounded-lg border p-3.5">
+            <div className="flex items-center justify-between text-[12px] font-medium">
+              <span className="flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-primary" />
+                可用场地
+              </span>
+              <Badge variant="secondary">{venues.length} 块</Badge>
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {venues.map((v) => (
+                <Badge key={v.id} variant="outline" className="text-[11px] font-normal">
+                  {v.name} · {v.type}
+                </Badge>
+              ))}
+            </div>
+          </div>
 
-            <TabsContent value="venues">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>场地</TableHead>
-                    <TableHead>类型</TableHead>
-                    <TableHead>可用说明</TableHead>
-                    <TableHead>状态</TableHead>
-                    <TableHead className="text-right">操作</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {venues.map((v) => (
-                    <TableRow key={v.id}>
-                      <TableCell className="font-medium">{v.name}</TableCell>
-                      <TableCell>{v.type}</TableCell>
-                      <TableCell className="text-muted-foreground">{v.note}</TableCell>
-                      <TableCell>
-                        <Badge variant="success">{v.status}</Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button size="sm" variant="ghost">
-                          编辑
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TabsContent>
+          <div className="rounded-lg border p-3.5">
+            <div className="flex items-center justify-between text-[12px] font-medium">
+              <span className="flex items-center gap-1.5">
+                <CalendarClock className="h-3.5 w-3.5 text-primary" />
+                可比赛时段
+              </span>
+              <Badge variant="secondary">{timeSlots.length} 个</Badge>
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {timeSlots.map((s) => (
+                <Badge key={s.id} variant="outline" className="text-[11px] font-normal">
+                  {s.name} {s.time}
+                </Badge>
+              ))}
+            </div>
+          </div>
 
-            <TabsContent value="slots">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>时段</TableHead>
-                    <TableHead>时间</TableHead>
-                    <TableHead>说明</TableHead>
-                    <TableHead className="text-right">操作</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {timeSlots.map((s) => (
-                    <TableRow key={s.id}>
-                      <TableCell className="font-medium">{s.name}</TableCell>
-                      <TableCell>{s.time}</TableCell>
-                      <TableCell className="text-muted-foreground">{s.note}</TableCell>
-                      <TableCell className="text-right">
-                        <Button size="sm" variant="ghost">
-                          编辑
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TabsContent>
-
-            <TabsContent value="blackouts">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>日期</TableHead>
-                    <TableHead>原因</TableHead>
-                    <TableHead className="text-right">操作</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {blackouts.map((b) => (
-                    <TableRow key={b.id}>
-                      <TableCell className="font-medium">{b.range}</TableCell>
-                      <TableCell className="text-muted-foreground">{b.reason}</TableCell>
-                      <TableCell className="text-right">
-                        <Button size="sm" variant="ghost">
-                          编辑
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TabsContent>
-          </Tabs>
+          <div className="rounded-lg border p-3.5">
+            <div className="flex items-center justify-between text-[12px] font-medium">
+              <span className="flex items-center gap-1.5">
+                <ShieldBan className="h-3.5 w-3.5 text-amber-600" />
+                禁赛日
+              </span>
+              <Badge variant="warning">{blackouts.length} 处</Badge>
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {blackouts.map((b) => (
+                <Badge key={b.id} variant="outline" className="text-[11px] font-normal">
+                  {b.range}
+                </Badge>
+              ))}
+            </div>
+          </div>
         </CardContent>
       </Card>
 
@@ -231,53 +228,32 @@ export function SeasonPage() {
           <div className="grid gap-3">
             <div className="grid gap-1.5">
               <Label>赛季名称</Label>
-              <Input
-                value={draft.name}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              />
+              <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
             </div>
             <div className="grid gap-1.5">
               <Label>学年 / 学期</Label>
-              <Input
-                value={draft.term}
-                onChange={(e) => setDraft({ ...draft, term: e.target.value })}
-              />
+              <Input value={draft.term} onChange={(e) => setDraft({ ...draft, term: e.target.value })} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">
                 <Label>开始日期</Label>
-                <Input
-                  value={draft.start}
-                  onChange={(e) => setDraft({ ...draft, start: e.target.value })}
-                />
+                <Input value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} />
               </div>
               <div className="grid gap-1.5">
                 <Label>结束日期</Label>
-                <Input
-                  value={draft.end}
-                  onChange={(e) => setDraft({ ...draft, end: e.target.value })}
-                />
+                <Input value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} />
               </div>
             </div>
             <div className="grid gap-1.5">
               <Label>主办学校</Label>
-              <Input
-                value={draft.school}
-                onChange={(e) => setDraft({ ...draft, school: e.target.value })}
-              />
+              <Input value={draft.school} onChange={(e) => setDraft({ ...draft, school: e.target.value })} />
             </div>
             <div className="grid gap-1.5">
               <Label>学校名称（落款）</Label>
-              <Input
-                value={draft.signature}
-                onChange={(e) => setDraft({ ...draft, signature: e.target.value })}
-              />
-              <p className="text-[10.5px] leading-relaxed text-muted-foreground">
-                用于秩序册、奖状与赛事报告的落款。
-              </p>
+              <Input value={draft.signature} onChange={(e) => setDraft({ ...draft, signature: e.target.value })} />
             </div>
             <div className="grid gap-1.5">
-              <Label>比赛日</Label>
+              <Label>默认比赛日</Label>
               <div className="flex flex-wrap gap-1.5">
                 {WEEKDAYS.map((d) => {
                   const on = draft.days.includes(d);
@@ -289,9 +265,7 @@ export function SeasonPage() {
                       onClick={() =>
                         setDraft({
                           ...draft,
-                          days: on
-                            ? draft.days.filter((x) => x !== d)
-                            : [...draft.days, d],
+                          days: on ? draft.days.filter((x) => x !== d) : [...draft.days, d],
                         })
                       }
                       className={cn(
@@ -306,9 +280,6 @@ export function SeasonPage() {
                   );
                 })}
               </div>
-              <p className="text-[10.5px] leading-relaxed text-muted-foreground">
-                用于赛程编排的默认可比赛日，未勾选的日期默认不排比赛。
-              </p>
             </div>
           </div>
           <DialogFooter>
@@ -319,6 +290,8 @@ export function SeasonPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ResourcePoolDialog open={resourceOpen} onOpenChange={setResourceOpen} />
     </div>
   );
 }

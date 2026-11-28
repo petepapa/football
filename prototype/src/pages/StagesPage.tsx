@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowRight, ChevronRight, Plus, RefreshCw, Trophy } from "lucide-react";
+import { DisciplineSwitcher } from "@/components/layout/DisciplineSwitcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,6 +40,12 @@ export function StagesPage() {
   const { disciplineId: paramId } = useParams();
   const [disciplineId, setDisciplineId] = React.useState(paramId ?? "d2");
   const [open, setOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (paramId && disciplines.some((d) => d.id === paramId)) {
+      setDisciplineId(paramId);
+    }
+  }, [paramId]);
 
   const [format, setFormat] = React.useState<StageFormat>("淘汰赛");
   const [stageName, setStageName] = React.useState("淘汰赛");
@@ -244,28 +251,26 @@ export function StagesPage() {
 
   return (
     <div className="grid gap-5">
-      <Card className="surface">
-        <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
-          <div className="flex items-center gap-2">
-            <Select
-              value={disciplineId}
-              onChange={(e) => {
-                setDisciplineId(e.target.value);
-                navigate(`/stages/${e.target.value}`);
-              }}
-              className="w-[200px]"
-            >
-              {disciplines.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </Select>
-            <span className="text-[11.5px] text-muted-foreground">
-              {discipline?.teams} 支参赛队 · {totalStages} 个阶段 · {totalMatches} 场比赛
+      <DisciplineSwitcher
+        value={disciplineId}
+        onChange={(id) => {
+          setDisciplineId(id);
+          navigate(`/stages/${id}`);
+        }}
+        hint="请逐个设项配置赛制阶段并完成抽签落位"
+        badgeFor={(id) => {
+          const dStages = stages.filter((s) => s.disciplineId === id);
+          if (dStages.length === 0) return { text: "待建阶段", tone: "muted" };
+          const hasPending = dStages.some((s) => effectiveStatus(s) !== "已生成");
+          return hasPending
+            ? { text: "待抽签/落位", tone: "warning" }
+            : { text: `${dStages.length} 阶段已落位`, tone: "success" };
+        }}
+        rightExtra={
+          <>
+            <span className="hidden text-[11.5px] text-muted-foreground md:inline">
+              {discipline?.teams} 队 · {totalStages} 阶段 · {totalMatches} 场
             </span>
-          </div>
-          <div className="flex gap-2">
             <Button size="sm" variant="outline" onClick={() => navigate(`/bracket/${disciplineId}`)}>
               查看对阵图
             </Button>
@@ -273,9 +278,9 @@ export function StagesPage() {
               <Plus className="h-3.5 w-3.5" />
               新建阶段
             </Button>
-          </div>
-        </CardContent>
-      </Card>
+          </>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.6fr_1fr]">
         <div className="grid content-start gap-3">
@@ -345,12 +350,12 @@ export function StagesPage() {
                   </div>
                   {effectiveStatus(s) === "待抽签" && (
                     <div className="mt-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-[11px] leading-relaxed text-amber-800">
-                      签位与赛程已就绪，点「生成比赛」完成抽签落位；抽签前可先安排时间与场地。
+                      比赛占位结构已就绪，点「抽签落位」将真实球队填入签位；落位前即可先排赛程。
                     </div>
                   )}
                   {s.status === "待生成" && (
                     <div className="mt-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-[11px] leading-relaxed text-amber-800">
-                      上一阶段决出晋级球队后才能生成，球队落位后自动带入。
+                      比赛占位已建好，上一阶段决出晋级球队后可点「确认对阵」填入真实球队。
                     </div>
                   )}
                 </div>
@@ -387,7 +392,7 @@ export function StagesPage() {
                     </Button>
                   ) : (
                     <Button size="sm" onClick={() => openGenerate(s.id)}>
-                      生成比赛
+                      {s.format === "循环赛" ? "确认对阵" : "抽签落位"}
                     </Button>
                   )}
                 </div>
@@ -438,7 +443,7 @@ export function StagesPage() {
               <div>一个阶段一次性生成该赛制下的全部轮次，不按轮拆成多个阶段。</div>
               <div>赛制三选一：淘汰赛、循环赛、分组循环。</div>
               <div>
-                生成阶段只产出签位与比赛结构（待抽签），点「生成比赛」完成落位后才写入球队；赛程可在抽签前先排。
+                添加阶段后即自动生成比赛占位结构（待落位），点「抽签落位 / 确认对阵」把真实球队填入签位；赛程可在落位前先排。
               </div>
               <div>
                 淘汰赛抽签支持自动或录入线下签位，种子先落分散签位；循环赛不抽对手，只确认序号。
@@ -640,7 +645,9 @@ export function StagesPage() {
       <Dialog open={!!drawStageId} onOpenChange={(v) => !v && setDrawStageId(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>生成比赛 · {drawStage?.name}</DialogTitle>
+            <DialogTitle>
+              {drawStage?.format === "循环赛" ? "确认对阵" : "抽签落位"} · {drawStage?.name}
+            </DialogTitle>
             <DialogDescription>
               {drawStage?.format === "循环赛"
                 ? "循环赛不抽对手，确认序号后生成轮次；序号决定比赛先后顺序。"

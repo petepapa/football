@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppShell";
 import { PrototypeBar } from "@/components/layout/PrototypeBar";
 import { PrototypeFooter } from "@/components/layout/PrototypeFooter";
+import { Toaster } from "@/lib/toast";
 import { BracketPage } from "@/pages/BracketPage";
 import { CompetitionsPage } from "@/pages/CompetitionsPage";
 import { DashboardPage } from "@/pages/DashboardPage";
@@ -9,8 +10,7 @@ import { DisciplinePage } from "@/pages/DisciplinePage";
 import { DocsPage } from "@/pages/DocsPage";
 import { EntriesPage } from "@/pages/EntriesPage";
 import { HandbookPage } from "@/pages/HandbookPage";
-import { PublishPage } from "@/pages/PublishPage";
-import { RosterPage } from "@/pages/RosterPage";
+import { RegistrationPage } from "@/pages/RegistrationPage";
 import { SchedulePage } from "@/pages/SchedulePage";
 import { SeasonPage } from "@/pages/SeasonPage";
 import { StagesPage } from "@/pages/StagesPage";
@@ -30,17 +30,19 @@ export default function App() {
               <Route path="/competitions" element={<CompetitionsPage />} />
               <Route path="/discipline/:disciplineId?" element={<DisciplinePage />} />
               <Route path="/entries/:disciplineId?" element={<EntriesPage />} />
-              <Route path="/roster/:entryId?" element={<RosterPage />} />
               <Route path="/stages/:disciplineId?" element={<StagesPage />} />
               <Route path="/bracket/:disciplineId?" element={<BracketPage />} />
               <Route path="/schedule" element={<SchedulePage />} />
+              <Route path="/registration" element={<RegistrationPage />} />
+              <Route path="/roster/:entryId?" element={<Navigate to="/registration" replace />} />
+              <Route path="/publish" element={<Navigate to="/registration?tab=distribute" replace />} />
               <Route path="/handbook" element={<HandbookPage />} />
-              <Route path="/publish" element={<PublishPage />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Route>
           </Routes>
         </div>
         <PrototypeFooter />
+        <Toaster />
       </div>
     </BrowserRouter>
   );

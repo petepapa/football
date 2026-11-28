@@ -1,12 +1,15 @@
 import * as React from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Trophy } from "lucide-react";
+import { CalendarDays, ChevronRight, Grid3X3, List, MapPin, SlidersHorizontal, Trophy } from "lucide-react";
+import { DisciplineSwitcher } from "@/components/layout/DisciplineSwitcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Select } from "@/components/ui/input";
-import { disciplines, matches, stages, type MatchItem } from "@/lib/data";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { disciplines, stages, type MatchItem } from "@/lib/data";
 import { useDrawState } from "@/lib/drawStore";
+import { getMergedMatches, usePrototypeState } from "@/lib/prototypeStore";
 import { cn } from "@/lib/utils";
 
 const CARD_W = 196;
@@ -66,24 +69,22 @@ function MatchCard({
   );
 }
 
-function TeamCrest({ name }: { name: string }) {
-  const no = name.match(/\d+/)?.[0] ?? name.slice(0, 1);
-  return (
-    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary/10 text-[9.5px] font-semibold text-primary">
-      {no}
-    </span>
-  );
-}
-
 export function BracketPage() {
   const navigate = useNavigate();
   const { disciplineId: paramId } = useParams();
   const [searchParams] = useSearchParams();
   const [disciplineId, setDisciplineId] = React.useState(paramId ?? "d2");
 
+  React.useEffect(() => {
+    if (paramId && disciplines.some((d) => d.id === paramId)) {
+      setDisciplineId(paramId);
+    }
+  }, [paramId]);
+
+  usePrototypeState();
   const discipline = disciplines.find((d) => d.id === disciplineId);
   const { assignments, drawnStages } = useDrawState();
-  const list = matches
+  const list = getMergedMatches()
     .filter((m) => m.disciplineId === disciplineId)
     .map((m) => ({ ...m, ...(assignments[m.id] ?? {}) }));
   const stageList = stages
@@ -93,6 +94,10 @@ export function BracketPage() {
   const [activeStageId, setActiveStageId] = React.useState(
     () => searchParams.get("stage") ?? ""
   );
+  const [rrView, setRrView] = React.useState<"list" | "matrix">("list");
+  const [roundFilter, setRoundFilter] = React.useState<string>("all");
+  const [teamFilter, setTeamFilter] = React.useState<string>("all");
+  const [hoverCell, setHoverCell] = React.useState<{ row: string; col: string } | null>(null);
   const activeStage =
     stageList.find((s) => s.id === activeStageId) ??
     [...stageList].reverse().find((s) => s.status !== "待生成") ??
@@ -180,27 +185,22 @@ export function BracketPage() {
 
   return (
     <div className="grid gap-5 [&>*]:min-w-0">
-      <Card className="surface">
-        <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Select
-              value={disciplineId}
-              onChange={(e) => {
-                setDisciplineId(e.target.value);
-                setActiveStageId("");
-                navigate(`/bracket/${e.target.value}`);
-              }}
-              className="w-[210px]"
-            >
-              {disciplines.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </Select>
-            <Badge variant="secondary">{list.filter((m) => m.away !== "轮空").length} 场</Badge>
+      <DisciplineSwitcher
+        value={disciplineId}
+        onChange={(id) => {
+          setDisciplineId(id);
+          setActiveStageId("");
+          navigate(`/bracket/${id}`);
+        }}
+        hint="切换不同设项查看对应对阵图与签位"
+        badgeFor={(id) => {
+          const cnt = getMergedMatches().filter((m) => m.disciplineId === id && m.away !== "轮空").length;
+          return { text: `${cnt} 场`, tone: cnt > 0 ? "success" : "muted" };
+        }}
+        rightExtra={
+          <div className="flex items-center gap-3">
             {isKnockout && (
-              <div className="ml-2 hidden items-center gap-3 text-[11px] text-muted-foreground sm:flex">
+              <div className="hidden items-center gap-3 text-[11px] text-muted-foreground md:flex">
                 <span className="flex items-center gap-1">
                   <span className="h-2.5 w-2.5 rounded-sm border border-primary/30 bg-accent" />
                   种子队
@@ -215,12 +215,12 @@ export function BracketPage() {
                 </span>
               </div>
             )}
+            <Button size="sm" variant="outline" onClick={() => navigate(`/stages/${disciplineId}`)}>
+              返回阶段与编排
+            </Button>
           </div>
-          <Button size="sm" variant="outline" onClick={() => navigate(`/stages/${disciplineId}`)}>
-            返回阶段与编排
-          </Button>
-        </CardContent>
-      </Card>
+        }
+      />
 
       {stageList.length === 0 ? (
         <Card className="surface">
@@ -236,53 +236,71 @@ export function BracketPage() {
         </Card>
       ) : (
         <Card className="surface">
-          <CardHeader className="gap-0 pb-3">
+          <CardHeader className="border-b py-3.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-start gap-6 border-b">
-                {stageList.map((s) => {
+              <div className="flex flex-wrap items-center gap-1.5">
+                {stageList.map((s, idx) => {
                   const activeTab = s.id === activeStage?.id;
+                  const stageStatus =
+                    s.status === "待生成"
+                      ? "待确认对阵"
+                      : s.status === "待抽签" && !drawnStages.has(s.id)
+                        ? "待抽签落位"
+                        : "已落位";
+                  const isPending = stageStatus !== "已落位";
+                  const showFormat = s.name !== s.format;
                   return (
-                    <button
-                      key={s.id}
-                      onClick={() => {
-                        setActiveStageId(s.id);
-                        navigate(`/bracket/${disciplineId}?stage=${s.id}`, { replace: true });
-                      }}
-                      aria-pressed={activeTab}
-                      className={cn(
-                        "relative -mb-px flex items-start gap-2.5 pb-2.5 text-left transition-colors",
-                        activeTab ? "text-foreground" : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      <span
+                    <React.Fragment key={s.id}>
+                      {idx > 0 && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveStageId(s.id);
+                          setRoundFilter("all");
+                          setTeamFilter("all");
+                          navigate(`/bracket/${disciplineId}?stage=${s.id}`, { replace: true });
+                        }}
+                        aria-pressed={activeTab}
                         className={cn(
-                          "text-[22px] font-semibold leading-none tabular-nums",
-                          activeTab ? "text-primary" : "text-muted-foreground/50"
+                          "flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-all",
+                          activeTab
+                            ? "border-primary bg-primary/10 text-foreground shadow-sm ring-1 ring-primary/20"
+                            : "border-border/70 bg-muted/30 text-muted-foreground hover:border-primary/40 hover:text-foreground"
                         )}
                       >
-                        {s.seq}
-                      </span>
-                      <span className="grid gap-0.5 pt-0.5">
-                        <span className={cn("text-[13px]", activeTab && "font-medium")}>{s.name}</span>
-                        <span className="text-[10px] text-muted-foreground">
-                          {s.format} · {s.matches} 场
-                          {s.status === "待生成"
-                            ? " · 待生成"
-                            : s.status === "待抽签" && !drawnStages.has(s.id)
-                              ? " · 待抽签"
-                              : ""}
+                        <span
+                          className={cn(
+                            "flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums",
+                            activeTab
+                              ? "bg-primary text-primary-foreground"
+                              : "bg-muted text-muted-foreground"
+                          )}
+                        >
+                          {s.seq}
                         </span>
-                      </span>
-                      {activeTab && (
-                        <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary" />
-                      )}
-                    </button>
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className={cn("text-[12.5px]", activeTab ? "font-semibold text-primary" : "font-medium")}>
+                            {s.name}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground">
+                            {showFormat ? `${s.format} · ` : ""}
+                            {s.matches} 场
+                          </span>
+                          <Badge
+                            variant={isPending ? "warning" : "success"}
+                            className="h-4 px-1.5 text-[9.5px] font-normal"
+                          >
+                            {stageStatus}
+                          </Badge>
+                        </span>
+                      </button>
+                    </React.Fragment>
                   );
                 })}
               </div>
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-[11.5px] text-muted-foreground">
                 {activeStage?.scope}
-                {activeStage?.advance ? ` · 晋级去向：${activeStage.advance}` : " · 产生奖项"}
+                {activeStage?.advance ? ` · 晋级去向：${activeStage.advance}` : " · 末阶段产生奖项"}
               </span>
             </div>
           </CardHeader>
@@ -347,47 +365,276 @@ export function BracketPage() {
               </div>
             </CardContent>
           ) : (
-            <CardContent className="p-0">
-              {roundOrder.map((round) => {
-                const roundMatches = activeMatches.filter((m) => m.round === round);
-                return (
-                  <div key={round}>
-                    <div className="flex items-center justify-between border-y bg-muted/40 px-5 py-2 text-[11px]">
-                      <span className="font-medium">{round}</span>
-                      <span className="text-muted-foreground">{roundMatches.length} 场</span>
+            (() => {
+              const rrTeams = Array.from(
+                new Set(activeMatches.flatMap((m) => [m.home, m.away]))
+              );
+              const visibleMatches = activeMatches.filter((m) => {
+                if (roundFilter !== "all" && m.round !== roundFilter) return false;
+                if (teamFilter !== "all" && m.home !== teamFilter && m.away !== teamFilter) return false;
+                return true;
+              });
+
+              const findMatchBetween = (a: string, b: string) =>
+                activeMatches.find(
+                  (m) => (m.home === a && m.away === b) || (m.home === b && m.away === a)
+                );
+
+              return (
+                <CardContent className="grid gap-4 p-5">
+                  {/* 顶部全宽工具栏：双视图切换 + 轮次/球队筛选 */}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex rounded-lg border bg-muted/40 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setRrView("list")}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
+                            rrView === "list"
+                              ? "bg-card font-medium text-foreground shadow-sm"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          <List className="h-3.5 w-3.5" />
+                          对阵列表
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRrView("matrix")}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
+                            rrView === "matrix"
+                              ? "bg-card font-medium text-foreground shadow-sm"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          <Grid3X3 className="h-3.5 w-3.5" />
+                          交锋矩阵（{rrTeams.length}×{rrTeams.length}）
+                        </button>
+                      </div>
+
+                      {rrView === "list" && (
+                        <>
+                          <div className="h-4 w-px bg-border" />
+                          <div className="flex flex-wrap items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setRoundFilter("all")}
+                              className={cn(
+                                "rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
+                                roundFilter === "all"
+                                  ? "bg-primary/10 font-medium text-primary"
+                                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                              )}
+                            >
+                              全部轮次
+                            </button>
+                            {roundOrder.map((r) => (
+                              <button
+                                key={r}
+                                type="button"
+                                onClick={() => setRoundFilter(r)}
+                                className={cn(
+                                  "rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
+                                  roundFilter === r
+                                    ? "bg-primary/10 font-medium text-primary"
+                                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                                )}
+                              >
+                                {r}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
                     </div>
-                    <div className="divide-y">
-                      {roundMatches.map((m) => (
-                        <div key={m.id} className="px-5 py-3.5">
-                          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-                            <div className="flex items-center justify-end gap-2 text-right text-[12.5px] font-medium">
-                              <span className="truncate">{m.home}</span>
-                              <TeamCrest name={m.home} />
-                            </div>
-                            <div className="min-w-[92px] rounded-md bg-muted px-3 py-1 text-center">
-                              <div className="text-[12px] font-semibold tabular-nums">
-                                {m.time ?? "--:--"}
-                              </div>
-                              <div className="text-[9.5px] text-muted-foreground">
-                                {m.venue ?? "待定场地"}
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2 text-left text-[12.5px] font-medium">
-                              <TeamCrest name={m.away} />
-                              <span className="truncate">{m.away}</span>
-                            </div>
-                          </div>
-                          <div className="mt-1.5 text-center text-[10px] text-muted-foreground">
-                            第 {m.code} 场 · {discipline?.name} · {m.round} ·{" "}
-                            {m.date ? `${m.date} ${m.time}` : "待排期"}
-                          </div>
-                        </div>
-                      ))}
+
+                    <div className="flex items-center gap-2">
+                      {rrView === "list" && (
+                        <Select
+                          value={teamFilter}
+                          onChange={(e) => setTeamFilter(e.target.value)}
+                          className="h-8 w-[145px] text-[11.5px]"
+                        >
+                          <option value="all">全部球队（{rrTeams.length} 队）</option>
+                          {rrTeams.map((t) => (
+                            <option key={t} value={t}>
+                              仅看：{t}
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                      <span className="text-[11px] text-muted-foreground">{activeStage?.config}</span>
                     </div>
                   </div>
-                );
-              })}
-            </CardContent>
+
+                  {rrView === "list" ? (
+                    <div className="overflow-x-auto rounded-lg border">
+                      <Table>
+                        <TableHeader className="bg-muted/40">
+                          <TableRow>
+                            <TableHead className="w-[88px]">轮次</TableHead>
+                            <TableHead className="w-[76px]">场次</TableHead>
+                            <TableHead>对阵双方</TableHead>
+                            <TableHead>比赛时间</TableHead>
+                            <TableHead>场地</TableHead>
+                            <TableHead>状态</TableHead>
+                            <TableHead className="text-right">操作</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {visibleMatches.length === 0 && (
+                            <TableRow>
+                              <TableCell colSpan={7} className="py-8 text-center text-[12px] text-muted-foreground">
+                                当前筛选条件下暂无比赛。
+                              </TableCell>
+                            </TableRow>
+                          )}
+                          {visibleMatches.map((m) => {
+                            const pending = isPendingSlot(m.home) || isPendingSlot(m.away);
+                            return (
+                              <TableRow key={m.id}>
+                                <TableCell className="text-[12px] text-muted-foreground">
+                                  {m.round}
+                                </TableCell>
+                                <TableCell>
+                                  <Badge variant="outline" className="font-mono text-[10.5px]">
+                                    {m.code} 场
+                                  </Badge>
+                                </TableCell>
+                                <TableCell>
+                                  <div className="flex items-center gap-2 text-[12.5px]">
+                                    <span className={cn("font-medium", isPendingSlot(m.home) && "text-muted-foreground")}>
+                                      {m.home}
+                                    </span>
+                                    <span className="text-[11px] text-muted-foreground">vs</span>
+                                    <span className={cn("font-medium", isPendingSlot(m.away) && "text-muted-foreground")}>
+                                      {m.away}
+                                    </span>
+                                  </div>
+                                </TableCell>
+                                <TableCell className="text-[12px] tabular-nums text-muted-foreground">
+                                  <span className="inline-flex items-center gap-1">
+                                    <CalendarDays className="h-3 w-3 shrink-0" />
+                                    {m.date ? `${m.date} ${m.time}` : "待排期"}
+                                  </span>
+                                </TableCell>
+                                <TableCell className="text-[12px] text-muted-foreground">
+                                  <span className="inline-flex items-center gap-1">
+                                    <MapPin className="h-3 w-3 shrink-0" />
+                                    {m.venue ?? "未定"}
+                                  </span>
+                                </TableCell>
+                                <TableCell>
+                                  <Badge variant={pending ? "warning" : "secondary"}>
+                                    {pending ? "待上游晋级" : "已落位"}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell className="text-right">
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => navigate("/schedule?view=discipline")}
+                                  >
+                                    <SlidersHorizontal className="h-3 w-3" />
+                                    调场
+                                  </Button>
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  ) : (
+                    /* 交锋矩阵：全宽承载 + 首列 sticky 冻结 + 横向滚动（适配 8-12 队大循环） */
+                    <div className="overflow-x-auto rounded-lg border">
+                      <table className="w-full min-w-[480px] border-collapse text-center text-[11.5px]">
+                        <thead>
+                          <tr>
+                            <th className="sticky left-0 z-10 w-[112px] border-b border-r bg-muted px-3 py-2 text-left font-medium text-muted-foreground">
+                              球队 \ 对手
+                            </th>
+                            {rrTeams.map((t) => (
+                              <th
+                                key={t}
+                                className={cn(
+                                  "min-w-[96px] border-b border-r px-2.5 py-2 font-medium last:border-r-0",
+                                  hoverCell?.col === t ? "bg-primary/10 text-primary" : "bg-muted/50"
+                                )}
+                              >
+                                {t}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rrTeams.map((rowTeam) => (
+                            <tr key={rowTeam}>
+                              <td
+                                className={cn(
+                                  "sticky left-0 z-10 border-b border-r px-3 py-2.5 text-left font-medium",
+                                  hoverCell?.row === rowTeam ? "bg-primary/10 text-primary" : "bg-card"
+                                )}
+                              >
+                                {rowTeam}
+                              </td>
+                              {rrTeams.map((colTeam) => {
+                                if (rowTeam === colTeam) {
+                                  return (
+                                    <td
+                                      key={colTeam}
+                                      className="border-b border-r bg-muted/20 px-2 py-2.5 text-muted-foreground/40 last:border-r-0"
+                                    >
+                                      —
+                                    </td>
+                                  );
+                                }
+                                const match = findMatchBetween(rowTeam, colTeam);
+                                const isCross = hoverCell?.row === rowTeam || hoverCell?.col === colTeam;
+                                return (
+                                  <td
+                                    key={colTeam}
+                                    onMouseEnter={() => setHoverCell({ row: rowTeam, col: colTeam })}
+                                    onMouseLeave={() => setHoverCell(null)}
+                                    className={cn(
+                                      "border-b border-r px-2.5 py-2 transition-colors last:border-r-0",
+                                      isCross && "bg-primary/5"
+                                    )}
+                                  >
+                                    {match ? (
+                                      <div className="leading-tight">
+                                        <div className="font-medium text-primary">
+                                          {match.code} 场 · {match.round}
+                                        </div>
+                                        <div className="mt-0.5 text-[10px] tabular-nums text-muted-foreground">
+                                          {match.date ? `${match.date} ${match.time}` : "待排期"}
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <span className="text-muted-foreground/40">—</span>
+                                    )}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {/* 底部一行轻提示 */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3.5 py-2 text-[11px] text-muted-foreground">
+                    <span>
+                      单循环积分制（胜 3 · 平 1 · 负 0），每两支球队交手 1 次；上游完赛认证后占位自动解析为真实球队，无需重排。
+                    </span>
+                    <span>支持 8–12 队大循环：矩阵视图首列冻结可横向滚动</span>
+                  </div>
+                </CardContent>
+              );
+            })()
           )}
         </Card>
       )}
