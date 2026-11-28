@@ -374,6 +374,19 @@ export function updateMatchSchedule(
   emit();
 }
 
+export function batchUpdateMatchSchedules(
+  updates: Record<string, { date?: string; time?: string; venue?: string }>
+) {
+  state = {
+    ...state,
+    matchSchedules: {
+      ...state.matchSchedules,
+      ...updates,
+    },
+  };
+  emit();
+}
+
 export function getMergedMatches(): MatchItem[] {
   return initialMatches.map((m) => {
     const override = state.matchSchedules[m.id];

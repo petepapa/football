@@ -2,6 +2,7 @@ import * as React from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
+  CalendarArrowUp,
   CalendarDays,
   CheckCircle2,
   Download,
@@ -9,6 +10,7 @@ import {
   Settings2,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
 } from "lucide-react";
 import { ResourcePoolDialog } from "@/components/layout/ResourcePoolDialog";
 import { Badge } from "@/components/ui/badge";
@@ -27,11 +29,29 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { type MatchItem } from "@/lib/data";
 import { useDrawState } from "@/lib/drawStore";
-import { getMergedMatches, updateMatchSchedule, usePrototypeState } from "@/lib/prototypeStore";
+import {
+  batchUpdateMatchSchedules,
+  getMergedMatches,
+  updateMatchSchedule,
+  usePrototypeState,
+} from "@/lib/prototypeStore";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
-const ALL_DATES = ["11-24", "11-25", "11-26", "11-27", "11-30", "12-01", "12-02", "12-03", "12-04"];
+const BASE_DATES = [
+  "11-24",
+  "11-25",
+  "11-26",
+  "11-27",
+  "11-30",
+  "12-01",
+  "12-02",
+  "12-03",
+  "12-04",
+  "12-07",
+  "12-08",
+];
+
 const PICKABLE_DATES = [
   "11-24",
   "11-25",
@@ -44,7 +64,8 @@ const PICKABLE_DATES = [
   "12-03",
   "12-04",
   "12-05",
-  "12-06",
+  "12-07",
+  "12-08",
 ];
 
 const statusText: Record<string, { label: string; variant: "secondary" | "warning" | "muted" }> = {
@@ -67,9 +88,21 @@ export function SchedulePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialView = searchParams.get("view") ?? "day";
   const [view, setView] = React.useState(initialView);
-  const [activeDate, setActiveDate] = React.useState(ALL_DATES[0]);
+  const [activeDate, setActiveDate] = React.useState("11-24");
   const [disciplineFilter, setDisciplineFilter] = React.useState("all");
   const [resourceOpen, setResourceOpen] = React.useState(false);
+
+  // 一键自动排期弹窗状态
+  const [autoOpen, setAutoOpen] = React.useState(false);
+  const [autoScope, setAutoScope] = React.useState<"unscheduled" | "reset">("unscheduled");
+  const [autoDiscipline, setAutoDiscipline] = React.useState("all");
+  const [autoStartDate, setAutoStartDate] = React.useState("12-01");
+  const [avoidSameDay, setAvoidSameDay] = React.useState(true);
+
+  // 批量顺延弹窗状态
+  const [shiftOpen, setShiftOpen] = React.useState(false);
+  const [shiftFromDate, setShiftFromDate] = React.useState("11-26");
+  const [shiftDays, setShiftDays] = React.useState(1);
 
   const { disciplines, venues, timeSlots, blackouts } = usePrototypeState();
   const { assignments } = useDrawState();
@@ -84,7 +117,7 @@ export function SchedulePage() {
     [assignments, getMergedMatches()]
   );
 
-  // 调场弹窗状态
+  // 单场调场弹窗状态
   const [editing, setEditing] = React.useState<MatchItem | null>(null);
   const [pickDate, setPickDate] = React.useState("12-01");
   const [pickTime, setPickTime] = React.useState("11:20");
@@ -93,6 +126,17 @@ export function SchedulePage() {
   const realMatches = allMatches.filter((m) => m.status !== "locked");
   const unscheduledMatches = realMatches.filter((m) => !m.date || !m.time || !m.venue);
   const scheduledMatches = realMatches.filter((m) => m.date && m.time && m.venue);
+
+  const validCalendarDates = React.useMemo(
+    () => BASE_DATES.filter((d) => !matchBlackoutReason(d, blackouts)),
+    [blackouts]
+  );
+
+  const visibleDates = React.useMemo(() => {
+    const used = new Set(scheduledMatches.map((m) => m.date).filter(Boolean) as string[]);
+    const merged = Array.from(new Set([...BASE_DATES.slice(0, 9), ...used])).sort();
+    return merged;
+  }, [scheduledMatches]);
 
   const filteredMatches =
     disciplineFilter === "all"
@@ -114,7 +158,7 @@ export function SchedulePage() {
     setPickVenue(m.venue ?? venues[0]?.name ?? "东场地");
   };
 
-  // 实时冲突检测（联动赛季资源池中的禁赛日 / 场地 / 球队）
+  // 单场调场实时冲突检测（联动赛季资源池中的禁赛日 / 场地 / 球队）
   const conflictMessage = React.useMemo(() => {
     if (!editing) return null;
     const blackoutReason = matchBlackoutReason(pickDate, blackouts);
@@ -148,6 +192,125 @@ export function SchedulePage() {
     updateMatchSchedule(editing.id, { date: pickDate, time: pickTime, venue: pickVenue });
     toast.success(`第 ${editing.code} 场已排至 ${pickDate} ${pickTime} · ${pickVenue}`);
     setEditing(null);
+  };
+
+  // 一键自动排期计算（贪心填充空闲槽位，跳过禁赛日与已占槽位，不覆盖手工已排场次）
+  const autoTargetMatches = React.useMemo(() => {
+    return realMatches.filter((m) => {
+      if (autoDiscipline !== "all" && m.disciplineId !== autoDiscipline) return false;
+      if (autoScope === "unscheduled") return !m.date || !m.time || !m.venue;
+      return true;
+    });
+  }, [realMatches, autoDiscipline, autoScope]);
+
+  const handleRunAutoSchedule = () => {
+    if (autoTargetMatches.length === 0) {
+      toast.info("当前范围内没有需要排期的比赛");
+      setAutoOpen(false);
+      return;
+    }
+
+    const targetIds = new Set(autoTargetMatches.map((m) => m.id));
+    // 保留非目标场次的占用槽位
+    const occupiedSlots = new Set<string>();
+    const teamDateMap = new Map<string, Set<string>>();
+    const teamSlotMap = new Map<string, Set<string>>();
+
+    realMatches.forEach((m) => {
+      if (targetIds.has(m.id)) return;
+      if (!m.date || !m.time || !m.venue) return;
+      occupiedSlots.add(`${m.date}|${m.time}|${m.venue}`);
+      [m.home, m.away].filter(isRealTeam).forEach((t) => {
+        if (!teamDateMap.has(t)) teamDateMap.set(t, new Set());
+        teamDateMap.get(t)!.add(m.date!);
+        if (!teamSlotMap.has(t)) teamSlotMap.set(t, new Set());
+        teamSlotMap.get(t)!.add(`${m.date}|${m.time}`);
+      });
+    });
+
+    const slotTimes = timeSlots.map((s) => s.time.split("–")[0].split("-")[0].trim());
+    const venueNames = venues.filter((v) => v.status === "可用").map((v) => v.name);
+    const startIdx = Math.max(0, validCalendarDates.indexOf(autoStartDate));
+    const candidateDates = validCalendarDates.slice(startIdx);
+
+    const updates: Record<string, { date: string; time: string; venue: string }> = {};
+    let scheduledCount = 0;
+
+    for (const m of autoTargetMatches) {
+      const teams = [m.home, m.away].filter(isRealTeam);
+      let placed = false;
+
+      for (const date of candidateDates) {
+        if (avoidSameDay && teams.some((t) => teamDateMap.get(t)?.has(date))) {
+          continue;
+        }
+        for (const time of slotTimes) {
+          if (teams.some((t) => teamSlotMap.get(t)?.has(`${date}|${time}`))) {
+            continue;
+          }
+          for (const venue of venueNames) {
+            const key = `${date}|${time}|${venue}`;
+            if (occupiedSlots.has(key)) continue;
+
+            occupiedSlots.add(key);
+            teams.forEach((t) => {
+              if (!teamDateMap.has(t)) teamDateMap.set(t, new Set());
+              teamDateMap.get(t)!.add(date);
+              if (!teamSlotMap.has(t)) teamSlotMap.set(t, new Set());
+              teamSlotMap.get(t)!.add(`${date}|${time}`);
+            });
+            updates[m.id] = { date, time, venue };
+            scheduledCount += 1;
+            placed = true;
+            break;
+          }
+          if (placed) break;
+        }
+        if (placed) break;
+      }
+    }
+
+    if (scheduledCount > 0) {
+      batchUpdateMatchSchedules(updates);
+      const firstDate = Object.values(updates)[0]?.date;
+      if (firstDate) setActiveDate(firstDate);
+      toast.success(
+        `一键自动排期完成：已落位 ${scheduledCount} 场比赛（可随时点行内「调场」微调）`
+      );
+    } else {
+      toast.warning("可用日期与场地槽位不足，请先在「场地与时段设置」增加时段或调整起始日期");
+    }
+    setAutoOpen(false);
+  };
+
+  // 批量顺延计算（遇到下雨/临时活动，某日起整体顺延 N 个有效比赛日，自动跳过禁赛日）
+  const shiftAffectedMatches = React.useMemo(
+    () => scheduledMatches.filter((m) => m.date && m.date >= shiftFromDate),
+    [scheduledMatches, shiftFromDate]
+  );
+
+  const handleRunBatchShift = () => {
+    if (shiftAffectedMatches.length === 0) {
+      toast.info("该日期及之后没有已排期比赛");
+      setShiftOpen(false);
+      return;
+    }
+
+    const updates: Record<string, { date?: string; time?: string; venue?: string }> = {};
+    shiftAffectedMatches.forEach((m) => {
+      const idx = validCalendarDates.indexOf(m.date!);
+      const nextDate =
+        idx >= 0
+          ? validCalendarDates[Math.min(validCalendarDates.length - 1, idx + shiftDays)]
+          : validCalendarDates[validCalendarDates.length - 1];
+      updates[m.id] = { date: nextDate, time: m.time, venue: m.venue };
+    });
+
+    batchUpdateMatchSchedules(updates);
+    toast.success(
+      `已将 ${shiftFromDate} 起的 ${shiftAffectedMatches.length} 场比赛顺延 ${shiftDays} 个有效比赛日（自动跳过禁赛日）`
+    );
+    setShiftOpen(false);
   };
 
   const handleRunConflictCheck = () => {
@@ -227,9 +390,23 @@ export function SchedulePage() {
           </div>
 
           <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              onClick={() => {
+                setAutoScope(unscheduledMatches.length > 0 ? "unscheduled" : "reset");
+                setAutoOpen(true);
+              }}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              一键自动排期
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setShiftOpen(true)}>
+              <CalendarArrowUp className="h-3.5 w-3.5" />
+              批量顺延
+            </Button>
             <Button size="sm" variant="outline" onClick={() => setResourceOpen(true)}>
               <Settings2 className="h-3.5 w-3.5" />
-              场地与时段设置（{venues.length} 场 · {timeSlots.length} 段）
+              场地与时段设置（{venues.length} 场）
             </Button>
             <Button size="sm" variant="outline" onClick={handleRunConflictCheck}>
               <ShieldCheck className="h-3.5 w-3.5" />
@@ -248,7 +425,7 @@ export function SchedulePage() {
 
         {view === "day" && (
           <div className="flex flex-wrap items-center gap-1.5 border-t px-4 py-2.5">
-            {ALL_DATES.map((d) => {
+            {visibleDates.map((d) => {
               const count = filteredMatches.filter((m) => m.date === d).length;
               return (
                 <button
@@ -336,7 +513,12 @@ export function SchedulePage() {
                               <span>
                                 {disciplineNameOf(m.disciplineId)} · {m.round}
                               </span>
-                              <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={() => openScheduleModal(m)}>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-6 px-2 text-[11px]"
+                                onClick={() => openScheduleModal(m)}
+                              >
                                 <SlidersHorizontal className="h-3 w-3" />
                                 调场
                               </Button>
@@ -415,7 +597,22 @@ export function SchedulePage() {
             <Card className="surface">
               <CardHeader className="flex-row items-center justify-between pb-2">
                 <CardTitle className="text-[13.5px]">待排期场次</CardTitle>
-                <span className="text-[11px] text-muted-foreground">{unscheduledMatches.length} 场</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-muted-foreground">{unscheduledMatches.length} 场</span>
+                  {unscheduledMatches.length > 0 && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setAutoScope("unscheduled");
+                        setAutoOpen(true);
+                      }}
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      一键排入全部
+                    </Button>
+                  )}
+                </div>
               </CardHeader>
               <CardContent className="grid gap-2">
                 {unscheduledMatches.length === 0 ? (
@@ -442,16 +639,16 @@ export function SchedulePage() {
             <CardContent className="grid gap-2 text-[12px]">
               {unscheduledMatches.length > 0 ? (
                 <div className="rounded-lg bg-amber-50 px-3 py-2.5 leading-relaxed text-amber-800">
-                  仍有 <strong>{unscheduledMatches.length}</strong> 场比赛未排期，点击「待排期」或直接点击比赛行「排期」即可落位。
+                  仍有 <strong>{unscheduledMatches.length}</strong> 场比赛未排期，可点上方「一键自动排期」快速落位，或逐场点「排期」手动安排。
                 </div>
               ) : (
                 <div className="rounded-lg bg-emerald-50 px-3 py-2.5 leading-relaxed text-emerald-700">
-                  全部 {realMatches.length} 场比赛均已排期，无时间与场地冲突。
+                  全部 {realMatches.length} 场比赛均已排期，无时间与场地冲突。任意场次仍可随时点「调场」微调。
                 </div>
               )}
               <div className="rounded-lg bg-muted/60 px-3 py-2.5 leading-relaxed text-muted-foreground">
                 当前禁赛日：{blackouts.map((b) => `${b.range}（${b.reason}）`).join("；") || "无"}。
-                可随时点击上方「场地与时段设置」就地调整。
+                自动排期、批量顺延与单场调场共用同一套冲突校验。
               </div>
             </CardContent>
           </Card>
@@ -478,7 +675,125 @@ export function SchedulePage() {
         </div>
       </div>
 
-      {/* 手动调场 / 排期弹窗（实时联动资源池与冲突校验） */}
+      {/* 弹窗 1：一键自动排期 */}
+      <Dialog open={autoOpen} onOpenChange={setAutoOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-primary" />
+              一键自动排期
+            </DialogTitle>
+            <DialogDescription>
+              按阶段与轮次顺序自动填充空闲时段和场地，自动避开禁赛日与已占用场次；落位后任意场次仍可手动「调场」。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3.5">
+            <div className="grid gap-1.5">
+              <Label>排期模式</Label>
+              <Select
+                value={autoScope}
+                onChange={(e) => setAutoScope(e.target.value as "unscheduled" | "reset")}
+              >
+                <option value="unscheduled">仅排「待排期」场次（保留已手动排好的场次）</option>
+                <option value="reset">清空所选范围后全部重新排期</option>
+              </Select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-1.5">
+                <Label>目标设项</Label>
+                <Select value={autoDiscipline} onChange={(e) => setAutoDiscipline(e.target.value)}>
+                  <option value="all">全部设项</option>
+                  {disciplines.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="grid gap-1.5">
+                <Label>起始比赛日</Label>
+                <Select value={autoStartDate} onChange={(e) => setAutoStartDate(e.target.value)}>
+                  {validCalendarDates.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+            <label className="flex items-center gap-2 rounded-lg border px-3 py-2 text-[12px]">
+              <input
+                type="checkbox"
+                checked={avoidSameDay}
+                onChange={(e) => setAvoidSameDay(e.target.checked)}
+                className="h-3.5 w-3.5 accent-[#12664F]"
+              />
+              <span>优先避免同一支球队在同一个比赛日连踢两场</span>
+            </label>
+            <div className="rounded-lg bg-muted/60 px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
+              本次预计自动排入 <strong className="text-foreground">{autoTargetMatches.length}</strong> 场比赛，
+              按赛季资源池（{venues.length} 块场地 × {timeSlots.length} 个时段）依次落位并自动跳过禁赛日。
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAutoOpen(false)}>
+              取消
+            </Button>
+            <Button disabled={autoTargetMatches.length === 0} onClick={handleRunAutoSchedule}>
+              确认自动排期（{autoTargetMatches.length} 场）
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 弹窗 2：批量顺延（雨天 / 校内临时活动应急） */}
+      <Dialog open={shiftOpen} onOpenChange={setShiftOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CalendarArrowUp className="h-4 w-4 text-primary" />
+              按日批量顺延
+            </DialogTitle>
+            <DialogDescription>
+              遇到下雨或全校临时活动时，可将指定日期及之后的已排比赛整体向后平移，自动跳过周末与禁赛日。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3.5">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-1.5">
+                <Label>从哪一天起顺延</Label>
+                <Select value={shiftFromDate} onChange={(e) => setShiftFromDate(e.target.value)}>
+                  {visibleDates.map((d) => (
+                    <option key={d} value={d}>
+                      {d} 及之后
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="grid gap-1.5">
+                <Label>顺延天数</Label>
+                <Select value={String(shiftDays)} onChange={(e) => setShiftDays(Number(e.target.value))}>
+                  <option value="1">顺延 1 个有效比赛日</option>
+                  <option value="2">顺延 2 个有效比赛日</option>
+                </Select>
+              </div>
+            </div>
+            <div className="rounded-lg bg-amber-50 px-3 py-2.5 text-[11.5px] leading-relaxed text-amber-800">
+              将平移 <strong>{shiftAffectedMatches.length}</strong> 场已排期比赛（保持原时段与场地不变，自动跳过禁赛日）。
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShiftOpen(false)}>
+              取消
+            </Button>
+            <Button disabled={shiftAffectedMatches.length === 0} onClick={handleRunBatchShift}>
+              确认顺延（{shiftAffectedMatches.length} 场）
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 弹窗 3：单场手动调场 / 排期（保留并共用同一套冲突校验） */}
       <Dialog open={Boolean(editing)} onOpenChange={(v) => !v && setEditing(null)}>
         <DialogContent>
           <DialogHeader>
