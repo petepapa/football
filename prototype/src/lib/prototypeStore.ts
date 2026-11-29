@@ -163,7 +163,7 @@ interface PrototypeState {
   entries: Entry[];
   rosters: Record<string, Student[]>;
   rosterLogs: Record<string, RosterLogItem[]>;
-  matchSchedules: Record<string, { date?: string; time?: string; venue?: string }>;
+  matchSchedules: Record<string, { date?: string; time?: string; venue?: string; manual?: boolean }>;
   handbookExports: HandbookExportRecord[];
   regularWeekdays: string[];
   venues: VenueItem[];
@@ -565,7 +565,7 @@ export function importStudentsToRoster(entryId: string, students: Student[]) {
 
 export function updateMatchSchedule(
   matchId: string,
-  schedule: { date?: string; time?: string; venue?: string }
+  schedule: { date?: string; time?: string; venue?: string; manual?: boolean }
 ) {
   state = {
     ...state,
@@ -577,8 +577,19 @@ export function updateMatchSchedule(
   emit();
 }
 
+export function clearMatchSchedule(matchId: string) {
+  state = {
+    ...state,
+    matchSchedules: {
+      ...state.matchSchedules,
+      [matchId]: { date: undefined, time: undefined, venue: undefined, manual: false },
+    },
+  };
+  emit();
+}
+
 export function batchUpdateMatchSchedules(
-  updates: Record<string, { date?: string; time?: string; venue?: string }>
+  updates: Record<string, { date?: string; time?: string; venue?: string; manual?: boolean }>
 ) {
   state = {
     ...state,

@@ -6,10 +6,12 @@ import {
   CalendarArrowUp,
   CalendarDays,
   CheckCircle2,
+  Copy,
   Download,
   MapPin,
   SlidersHorizontal,
   Sparkles,
+  Undo2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,6 +32,7 @@ import { useDrawState } from "@/lib/drawStore";
 import {
   batchUpdateMatchSchedules,
   calcDurationMinutes,
+  clearMatchSchedule,
   formatBlackoutRange,
   getMergedMatches,
   isDateInBlackout,
@@ -85,6 +88,29 @@ function findBlackoutReason(dateShort: string, blackouts: BlackoutItem[]) {
   return null;
 }
 
+/** 原型模拟当前日期：用于演示“排定日期早于今天且未录成绩的比赛默认跳过重排” */
+const SIMULATED_TODAY = "11-26";
+
+interface PreviewPlacedItem {
+  match: MatchItem;
+  oldDate?: string;
+  oldTime?: string;
+  oldVenue?: string;
+  newDate: string;
+  newTime: string;
+  newVenue: string;
+  changed: boolean;
+  wasScheduled: boolean;
+  wasManual: boolean;
+}
+
+interface PreviewPlan {
+  placed: PreviewPlacedItem[];
+  unplaced: { match: MatchItem; reason: string }[];
+  skippedPastCount: number;
+  skippedManualCount: number;
+}
+
 export function SchedulePage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -93,19 +119,23 @@ export function SchedulePage() {
   const [activeDate, setActiveDate] = React.useState("11-24");
   const [disciplineFilter, setDisciplineFilter] = React.useState("all");
 
-  // 一键自动排期弹窗
+  // 一键自动排期 / 范围重排（两步：配置 → 试排预览）
   const [autoOpen, setAutoOpen] = React.useState(false);
+  const [autoStep, setAutoStep] = React.useState<"config" | "preview">("config");
   const [autoScope, setAutoScope] = React.useState<"unscheduled" | "reset">("unscheduled");
   const [autoDiscipline, setAutoDiscipline] = React.useState("all");
   const [autoStartDate, setAutoStartDate] = React.useState("12-01");
   const [avoidSameDay, setAvoidSameDay] = React.useState(true);
+  const [skipManual, setSkipManual] = React.useState(false);
+  const [includePastDates, setIncludePastDates] = React.useState(false);
+  const [previewPlan, setPreviewPlan] = React.useState<PreviewPlan | null>(null);
 
   // 批量顺延弹窗
   const [shiftOpen, setShiftOpen] = React.useState(false);
   const [shiftFromDate, setShiftFromDate] = React.useState("11-26");
   const [shiftDays, setShiftDays] = React.useState(1);
 
-  const { disciplines, venues, timeSlots, blackouts } = usePrototypeState();
+  const { disciplines, venues, timeSlots, blackouts, matchSchedules } = usePrototypeState();
   const { assignments } = useDrawState();
 
   const allMatches = React.useMemo(
@@ -224,24 +254,51 @@ export function SchedulePage() {
 
   const handleSaveSchedule = () => {
     if (!editing || conflictMessage) return;
-    updateMatchSchedule(editing.id, { date: pickDate, time: pickTime, venue: pickVenue });
-    toast.success(`第 ${editing.code} 场已排至 ${pickDate} ${pickTime} · ${pickVenue}`);
+    updateMatchSchedule(editing.id, { date: pickDate, time: pickTime, venue: pickVenue, manual: true });
+    toast.success(`第 ${editing.code} 场已手动排至 ${pickDate} ${pickTime} · ${pickVenue}`);
     setEditing(null);
   };
 
-  // 一键自动排期（严格读取「场地与时段」结构化绑定关系）
+  const handleUnscheduleSingle = () => {
+    if (!editing) return;
+    clearMatchSchedule(editing.id);
+    toast.info(`第 ${editing.code} 场已移回「待排期」`);
+    setEditing(null);
+  };
+
+  // 选定设项内「已过排定日期但未录成绩」的未开赛场次（默认跳过，防误洗已踢完待补录比赛）
+  const pastUnrecordedInScope = React.useMemo(() => {
+    return realMatches.filter((m) => {
+      if (autoDiscipline !== "all" && m.disciplineId !== autoDiscipline) return false;
+      return Boolean(m.date && m.date < SIMULATED_TODAY);
+    });
+  }, [realMatches, autoDiscipline]);
+
+  const manualInScope = React.useMemo(() => {
+    return realMatches.filter((m) => {
+      if (autoDiscipline !== "all" && m.disciplineId !== autoDiscipline) return false;
+      return Boolean(m.date && matchSchedules[m.id]?.manual);
+    });
+  }, [realMatches, autoDiscipline, matchSchedules]);
+
+  // 一键自动排期 / 范围重排目标场次（仅限未开赛场次）
   const autoTargetMatches = React.useMemo(() => {
     return realMatches.filter((m) => {
       if (autoDiscipline !== "all" && m.disciplineId !== autoDiscipline) return false;
       if (autoScope === "unscheduled") return !m.date || !m.time || !m.venue;
+      if (!includePastDates && m.date && m.date < SIMULATED_TODAY) return false;
+      if (skipManual && m.date && matchSchedules[m.id]?.manual) return false;
       return true;
     });
-  }, [realMatches, autoDiscipline, autoScope]);
+  }, [realMatches, autoDiscipline, autoScope, includePastDates, skipManual, matchSchedules]);
 
-  const handleRunAutoSchedule = () => {
+  const autoScheduledInTarget = autoTargetMatches.filter((m) => m.date && m.time && m.venue).length;
+  const autoManualInTarget = autoTargetMatches.filter((m) => m.date && matchSchedules[m.id]?.manual).length;
+
+  /** 第一步：内存试排预览（不改动旧赛程） */
+  const handleGeneratePreview = () => {
     if (autoTargetMatches.length === 0) {
-      toast.info("当前范围内没有需要排期的比赛");
-      setAutoOpen(false);
+      toast.info("当前范围内没有需要排期的未开赛比赛");
       return;
     }
 
@@ -250,6 +307,7 @@ export function SchedulePage() {
     const teamDateMap = new Map<string, Set<string>>();
     const teamSlotMap = new Map<string, Set<string>>();
 
+    // 未选中场次（以及被跳过保护的场次）均作为固定占用参与计算
     realMatches.forEach((m) => {
       if (targetIds.has(m.id)) return;
       if (!m.date || !m.time || !m.venue) return;
@@ -264,13 +322,13 @@ export function SchedulePage() {
 
     const startIdx = Math.max(0, validCalendarDates.indexOf(autoStartDate));
     const candidateDates = validCalendarDates.slice(startIdx);
-    const updates: Record<string, { date: string; time: string; venue: string }> = {};
-    let scheduledCount = 0;
+    const placed: PreviewPlacedItem[] = [];
+    const unplaced: { match: MatchItem; reason: string }[] = [];
 
     for (const m of autoTargetMatches) {
       const disc = disciplines.find((d) => d.id === m.disciplineId);
       const teams = [m.home, m.away].filter(isRealTeam);
-      let placed = false;
+      let ok = false;
 
       for (const date of candidateDates) {
         if (avoidSameDay && teams.some((t) => teamDateMap.get(t)?.has(date))) {
@@ -281,7 +339,6 @@ export function SchedulePage() {
           if (teams.some((t) => teamSlotMap.get(t)?.has(`${date}|${time}`))) {
             continue;
           }
-          // 仅遍历该时段实际开放、状态可用、且兼容设项人制的场地
           const eligibleVenues = venues.filter(
             (v) =>
               v.status === "可用" &&
@@ -300,26 +357,88 @@ export function SchedulePage() {
               if (!teamSlotMap.has(t)) teamSlotMap.set(t, new Set());
               teamSlotMap.get(t)!.add(`${date}|${time}`);
             });
-            updates[m.id] = { date, time, venue: venue.name };
-            scheduledCount += 1;
-            placed = true;
+            const wasScheduled = Boolean(m.date && m.time && m.venue);
+            const changed = !wasScheduled || m.date !== date || m.time !== time || m.venue !== venue.name;
+            placed.push({
+              match: m,
+              oldDate: m.date,
+              oldTime: m.time,
+              oldVenue: m.venue,
+              newDate: date,
+              newTime: time,
+              newVenue: venue.name,
+              changed,
+              wasScheduled,
+              wasManual: Boolean(matchSchedules[m.id]?.manual),
+            });
+            ok = true;
             break;
           }
-          if (placed) break;
+          if (ok) break;
         }
-        if (placed) break;
+        if (ok) break;
+      }
+
+      if (!ok) {
+        unplaced.push({
+          match: m,
+          reason: `自 ${autoStartDate} 起无满足人制兼容与防撞场的空闲场地时段`,
+        });
       }
     }
 
-    if (scheduledCount > 0) {
-      batchUpdateMatchSchedules(updates);
-      const firstDate = Object.values(updates)[0]?.date;
-      if (firstDate) setActiveDate(firstDate);
-      toast.success(`一键自动排期完成：已落位 ${scheduledCount} 场比赛（可随时单场调场微调）`);
-    } else {
-      toast.warning("当前可用场地或时段槽位不足，请前往「场地与时段」检查配置");
-    }
+    setPreviewPlan({
+      placed,
+      unplaced,
+      skippedPastCount: autoScope === "reset" && !includePastDates ? pastUnrecordedInScope.length : 0,
+      skippedManualCount: autoScope === "reset" && skipManual ? manualInScope.length : 0,
+    });
+    setAutoStep("preview");
+  };
+
+  /** 第二步：确认一次替换写入（范围重排须全量排下才允许提交） */
+  const handleConfirmApplyPreview = () => {
+    if (!previewPlan || previewPlan.placed.length === 0) return;
+    if (autoScope === "reset" && previewPlan.unplaced.length > 0) return;
+
+    const updates: Record<string, { date: string; time: string; venue: string; manual: boolean }> = {};
+    previewPlan.placed.forEach((p) => {
+      updates[p.match.id] = {
+        date: p.newDate,
+        time: p.newTime,
+        venue: p.newVenue,
+        manual: false,
+      };
+    });
+    batchUpdateMatchSchedules(updates);
+    const firstDate = previewPlan.placed[0]?.newDate;
+    if (firstDate) setActiveDate(firstDate);
     setAutoOpen(false);
+    setAutoStep("config");
+    setPreviewPlan(null);
+    toast.success(
+      autoScope === "reset"
+        ? `范围重排已确认替换：共更新 ${previewPlan.placed.length} 场比赛`
+        : `自动排期完成：已排入 ${previewPlan.placed.length} 场待排比赛`
+    );
+  };
+
+  const handleCopyChangeNotice = () => {
+    if (!previewPlan) return;
+    const changedItems = previewPlan.placed.filter((p) => p.changed);
+    if (changedItems.length === 0) {
+      toast.info("本次方案无时间或场地变动的场次");
+      return;
+    }
+    const lines = [
+      "【校园足球赛程变更通知】以下比赛时间或场地有调整，请各位班主任/领队留意：",
+      ...changedItems.map((p) => {
+        const before = p.wasScheduled ? `${p.oldDate} ${p.oldTime} ${p.oldVenue}` : "待排期";
+        return `• 第 ${p.match.code} 场（${p.match.home} vs ${p.match.away}）：原 ${before} → 改为 ${p.newDate} ${p.newTime} ${p.newVenue}`;
+      }),
+    ];
+    navigator.clipboard?.writeText(lines.join("\n"));
+    toast.success(`已复制 ${changedItems.length} 条变更通知，可直接粘贴至班主任群`);
   };
 
   // 按日批量顺延
@@ -733,76 +852,255 @@ export function SchedulePage() {
               ))}
             </CardContent>
           </Card>
+          <Card className="surface">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-[13.5px]">排期与重排规则</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
+              <div>• 仅「未开始」且未检录的场次允许重排或调场，不按系统时钟自动锁死。</div>
+              <div>• 范围重排采用「内存试排 → 差异预览 → 全量排下后一次替换」，旧排期在确认前不会丢失。</div>
+              <div>• 排定日期早于今天的未录成绩场次默认跳过重排，防止误洗已踢完待补录的比赛。</div>
+              <div>• 支持跳过已手工调场的重点场次，并支持在预览页一键复制变更通知发至班主任群。</div>
+            </CardContent>
+          </Card>
         </div>
       </div>
 
-      {/* 弹窗 1：一键自动排期 */}
-      <Dialog open={autoOpen} onOpenChange={setAutoOpen}>
-        <DialogContent>
+      {/* 弹窗 1：一键自动排期 / 范围重排（两步：配置 → 试排预览） */}
+      <Dialog
+        open={autoOpen}
+        onOpenChange={(v) => {
+          setAutoOpen(v);
+          if (!v) {
+            setAutoStep("config");
+            setPreviewPlan(null);
+          }
+        }}
+      >
+        <DialogContent className={autoStep === "preview" ? "sm:max-w-[620px]" : undefined}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-primary" />
-              一键自动排期
+              {autoStep === "config"
+                ? "一键自动排期 / 范围重排"
+                : autoScope === "reset"
+                  ? "范围重排 · 试排差异预览"
+                  : "自动排期 · 试排预览"}
             </DialogTitle>
             <DialogDescription>
-              严格按「场地与时段」配置的开放场地、兼容人制与禁赛日自动填充；落位后任意场次仍可手动「调场」。
+              {autoStep === "config"
+                ? "按「场地与时段」开放配置试算排期；旧赛程在预览并点击确认前完整保留，不会丢失。"
+                : "以下为后台试算方案，旧排期尚未改动；核对无误后点击「确认替换赛程」一次性生效。"}
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-3.5">
-            <div className="grid gap-1.5">
-              <Label>排期模式</Label>
-              <Select
-                value={autoScope}
-                onChange={(e) => setAutoScope(e.target.value as "unscheduled" | "reset")}
-              >
-                <option value="unscheduled">仅排「待排期」场次（保留已手动排好的场次）</option>
-                <option value="reset">清空所选范围后全部重新排期</option>
-              </Select>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+
+          {autoStep === "config" ? (
+            <div className="grid gap-3.5">
               <div className="grid gap-1.5">
-                <Label>目标设项</Label>
-                <Select value={autoDiscipline} onChange={(e) => setAutoDiscipline(e.target.value)}>
-                  <option value="all">全部设项</option>
-                  {disciplines.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
+                <Label>排期模式</Label>
+                <Select
+                  value={autoScope}
+                  onChange={(e) => setAutoScope(e.target.value as "unscheduled" | "reset")}
+                >
+                  <option value="unscheduled">仅排「待排期」场次（保留全部已排场次）</option>
+                  <option value="reset">重排所选范围未开赛场次（先试排预览，不先清空旧赛程）</option>
                 </Select>
               </div>
-              <div className="grid gap-1.5">
-                <Label>起始比赛日</Label>
-                <Select value={autoStartDate} onChange={(e) => setAutoStartDate(e.target.value)}>
-                  {validCalendarDates.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </Select>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5">
+                  <Label>目标设项</Label>
+                  <Select value={autoDiscipline} onChange={(e) => setAutoDiscipline(e.target.value)}>
+                    <option value="all">全部设项</option>
+                    {disciplines.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>新赛程起始日（最早排在此日及之后）</Label>
+                  <Select value={autoStartDate} onChange={(e) => setAutoStartDate(e.target.value)}>
+                    {validCalendarDates.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[12px]">
+                <input
+                  type="checkbox"
+                  checked={avoidSameDay}
+                  onChange={(e) => setAvoidSameDay(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-[#12664F]"
+                />
+                <span>优先避免同一支球队在同一个比赛日连踢两场</span>
+              </label>
+
+              {autoScope === "reset" && (
+                <div className="grid gap-2">
+                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[12px]">
+                    <input
+                      type="checkbox"
+                      checked={skipManual}
+                      onChange={(e) => setSkipManual(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-[#12664F]"
+                    />
+                    <span>
+                      跳过已手工调场的比赛（保护重点手排场次，当前范围含 {manualInScope.length} 场）
+                    </span>
+                  </label>
+                  {pastUnrecordedInScope.length > 0 && (
+                    <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-amber-300 bg-amber-50/70 px-3 py-2 text-[11.5px] leading-relaxed text-amber-800">
+                      <input
+                        type="checkbox"
+                        checked={includePastDates}
+                        onChange={(e) => setIncludePastDates(e.target.checked)}
+                        className="mt-0.5 h-3.5 w-3.5 accent-[#12664F]"
+                      />
+                      <span>
+                        纳入 <strong>{pastUnrecordedInScope.length}</strong> 场已过排定日期（早于 {SIMULATED_TODAY}）但未录成绩的比赛（默认跳过，防止误洗已踢完待补录的场次；如确系因雨未赛可勾选纳入）
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
+
+              <div className="rounded-lg bg-muted/60 px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
+                本次预计试排 <strong className="text-foreground">{autoTargetMatches.length}</strong> 场未开赛比赛
+                {autoScope === "reset" && (
+                  <>
+                    （其中 <strong className="text-foreground">{autoScheduledInTarget}</strong> 场已有排期
+                    {autoManualInTarget > 0 ? `，含 ${autoManualInTarget} 场手工调场` : ""}）
+                  </>
+                )}
+                ；新方案将从 <strong className="text-foreground">{autoStartDate}</strong> 起排入空闲合规场地。
               </div>
             </div>
-            <label className="flex items-center gap-2 rounded-lg border px-3 py-2 text-[12px]">
-              <input
-                type="checkbox"
-                checked={avoidSameDay}
-                onChange={(e) => setAvoidSameDay(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[#12664F]"
-              />
-              <span>优先避免同一支球队在同一个比赛日连踢两场</span>
-            </label>
-            <div className="rounded-lg bg-muted/60 px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
-              本次预计自动排入 <strong className="text-foreground">{autoTargetMatches.length}</strong> 场比赛，
-              自动校验场地人制兼容与时段开放场地并跳过特殊禁赛日。
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAutoOpen(false)}>
-              取消
-            </Button>
-            <Button disabled={autoTargetMatches.length === 0} onClick={handleRunAutoSchedule}>
-              确认自动排期（{autoTargetMatches.length} 场）
-            </Button>
+          ) : (
+            previewPlan && (
+              <div className="grid gap-3">
+                <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                  <Badge variant="success">试排成功 {previewPlan.placed.length} 场</Badge>
+                  <Badge variant="warning">
+                    变更/新增 {previewPlan.placed.filter((p) => p.changed).length} 场
+                  </Badge>
+                  <Badge variant="muted">
+                    保持不变 {previewPlan.placed.filter((p) => !p.changed).length} 场
+                  </Badge>
+                  {previewPlan.unplaced.length > 0 && (
+                    <Badge variant="destructive">无法排入 {previewPlan.unplaced.length} 场</Badge>
+                  )}
+                </div>
+
+                {(previewPlan.skippedPastCount > 0 || previewPlan.skippedManualCount > 0) && (
+                  <div className="rounded-lg bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
+                    已自动保护跳过：
+                    {previewPlan.skippedPastCount > 0 && ` ${previewPlan.skippedPastCount} 场已过排定日期未录成绩比赛`}
+                    {previewPlan.skippedPastCount > 0 && previewPlan.skippedManualCount > 0 && "、"}
+                    {previewPlan.skippedManualCount > 0 && ` ${previewPlan.skippedManualCount} 场手工调场重点比赛`}
+                    （均保持原排期作为固定占用）。
+                  </div>
+                )}
+
+                {autoScope === "reset" && previewPlan.unplaced.length > 0 && (
+                  <div className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-[11.5px] leading-relaxed text-destructive">
+                    存在 <strong>{previewPlan.unplaced.length}</strong> 场无法排入（缺少可用场地/时段槽位）。为防止旧排期丢失，范围重排须<strong>全量排下</strong>才允许确认替换；请返回调早「新赛程起始日」或前往「场地与时段」补充开放时段后重试。
+                  </div>
+                )}
+
+                {autoScope === "reset" &&
+                  previewPlan.unplaced.length === 0 &&
+                  previewPlan.placed.some((p) => p.wasScheduled && p.changed) && (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-[11.5px] leading-relaxed text-amber-800">
+                      确认替换后将覆盖上述已排赛程；<strong>如已通知相关班级或打印纸质记录单</strong>，建议点击左下角「复制变更通知」发至班主任群，并重新打印变动场次记录单。
+                    </div>
+                  )}
+
+                <div className="max-h-[260px] divide-y overflow-y-auto rounded-lg border text-[11.5px]">
+                  {previewPlan.unplaced.map((u) => (
+                    <div key={u.match.id} className="flex items-center justify-between gap-2 bg-destructive/5 px-3 py-2">
+                      <div className="min-w-0">
+                        <span className="font-mono font-medium">第 {u.match.code} 场</span>
+                        <span className="ml-2">
+                          {u.match.home} vs {u.match.away}
+                        </span>
+                        <div className="text-[10.5px] text-destructive">{u.reason}</div>
+                      </div>
+                      <Badge variant="destructive">排不下</Badge>
+                    </div>
+                  ))}
+                  {previewPlan.placed.map((p) => (
+                    <div key={p.match.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-medium">第 {p.match.code} 场</span>
+                          <span className="truncate">
+                            {p.match.home} vs {p.match.away}
+                          </span>
+                          {p.wasManual && p.changed && (
+                            <Badge variant="warning" className="text-[10px]">
+                              覆盖原手排
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-[10.5px] tabular-nums text-muted-foreground">
+                          {p.wasScheduled ? `${p.oldDate} ${p.oldTime} ${p.oldVenue}` : "待排期"}
+                          <span className="mx-1.5">→</span>
+                          <span className={p.changed ? "font-medium text-foreground" : ""}>
+                            {p.newDate} {p.newTime} {p.newVenue}
+                          </span>
+                        </div>
+                      </div>
+                      <Badge variant={!p.wasScheduled ? "success" : p.changed ? "warning" : "muted"}>
+                        {!p.wasScheduled ? "新排入" : p.changed ? "改期/换场" : "不变"}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )
+          )}
+
+          <DialogFooter className={autoStep === "preview" ? "sm:justify-between" : undefined}>
+            {autoStep === "config" ? (
+              <>
+                <Button variant="outline" onClick={() => setAutoOpen(false)}>
+                  取消
+                </Button>
+                <Button disabled={autoTargetMatches.length === 0} onClick={handleGeneratePreview}>
+                  生成排期预览（{autoTargetMatches.length} 场）
+                </Button>
+              </>
+            ) : (
+              <>
+                <div className="flex gap-2">
+                  <Button variant="outline" onClick={() => setAutoStep("config")}>
+                    返回调整
+                  </Button>
+                  {previewPlan && previewPlan.placed.some((p) => p.changed) && (
+                    <Button variant="outline" onClick={handleCopyChangeNotice}>
+                      <Copy className="h-3.5 w-3.5" />
+                      复制变更通知
+                    </Button>
+                  )}
+                </div>
+                <Button
+                  disabled={
+                    !previewPlan ||
+                    previewPlan.placed.length === 0 ||
+                    (autoScope === "reset" && previewPlan.unplaced.length > 0)
+                  }
+                  onClick={handleConfirmApplyPreview}
+                >
+                  {autoScope === "reset"
+                    ? `确认替换赛程（${previewPlan?.placed.length ?? 0} 场）`
+                    : `确认排入（${previewPlan?.placed.length ?? 0} 场）`}
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -913,13 +1211,23 @@ export function SchedulePage() {
               </div>
             )}
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditing(null)}>
-              取消
-            </Button>
-            <Button disabled={Boolean(conflictMessage)} onClick={handleSaveSchedule}>
-              确认排期
-            </Button>
+          <DialogFooter className="sm:justify-between">
+            <div>
+              {editing?.date && (
+                <Button variant="ghost" className="text-muted-foreground" onClick={handleUnscheduleSingle}>
+                  <Undo2 className="h-3.5 w-3.5" />
+                  移回待排
+                </Button>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setEditing(null)}>
+                取消
+              </Button>
+              <Button disabled={Boolean(conflictMessage)} onClick={handleSaveSchedule}>
+                确认排期
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
