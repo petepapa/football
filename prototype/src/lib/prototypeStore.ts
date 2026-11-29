@@ -226,7 +226,12 @@ let state: PrototypeState = {
   })),
   rosters: {},
   rosterLogs: {},
-  matchSchedules: {},
+  matchSchedules: Object.fromEntries(
+    initialMatches
+      .filter((m) => m.date && m.date >= "11-26" && m.time && m.venue)
+      .slice(0, 2)
+      .map((m) => [m.id, { date: m.date, time: m.time, venue: m.venue, manual: true }])
+  ),
   handbookExports: initialHandbookExports,
   regularWeekdays: ["周一", "周二", "周三", "周四", "周五"],
   venues: initialRigorousVenues,
