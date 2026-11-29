@@ -479,8 +479,8 @@ export function SchedulePage() {
           warn && "border-amber-300 bg-amber-50/50"
         )}
       >
-        <Badge variant="outline" className="min-w-[54px] justify-center font-mono text-[10px]">
-          第 {m.code} 场
+        <Badge variant="outline" className="min-w-[44px] justify-center font-mono text-[10px]">
+          场{m.code}
         </Badge>
         <div className="flex min-w-[74px] items-center gap-1 text-[11px] text-muted-foreground">
           <MapPin className="h-3 w-3 shrink-0" />
@@ -676,7 +676,7 @@ export function SchedulePage() {
                                   <span className="font-semibold">{m.away}</span>
                                 </div>
                                 <Badge variant="outline" className="font-mono text-[10px]">
-                                  第 {m.code} 场
+                                  场{m.code}
                                 </Badge>
                               </div>
                               <div className="flex items-center justify-between border-t pt-2 text-[11px] text-muted-foreground">
@@ -745,8 +745,8 @@ export function SchedulePage() {
                                 warn && "border-amber-300 bg-amber-50/50"
                               )}
                             >
-                              <Badge variant="outline" className="min-w-[54px] justify-center font-mono text-[10px]">
-                                第 {m.code} 场
+                              <Badge variant="outline" className="min-w-[44px] justify-center font-mono text-[10px]">
+                                场{m.code}
                               </Badge>
                               <span className="w-[105px] text-[11px] tabular-nums text-muted-foreground">
                                 {m.date ? `${m.date} ${m.time}` : "未排期"}
@@ -1062,7 +1062,7 @@ export function SchedulePage() {
                   {previewPlan.unplaced.map((u) => (
                     <div key={u.match.id} className="flex items-center justify-between gap-2 bg-destructive/5 px-3 py-2">
                       <div className="min-w-0">
-                        <span className="font-mono font-medium">第 {u.match.code} 场</span>
+                        <span className="font-mono font-medium">场{u.match.code}</span>
                         <span className="ml-2">
                           {u.match.home} vs {u.match.away}
                         </span>
@@ -1075,7 +1075,7 @@ export function SchedulePage() {
                     <div key={p.match.id} className="flex items-center justify-between gap-2 px-3 py-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-mono font-medium">第 {p.match.code} 场</span>
+                          <span className="font-mono font-medium">场{p.match.code}</span>
                           <span className="truncate">
                             {p.match.home} vs {p.match.away}
                           </span>
@@ -1196,7 +1196,7 @@ export function SchedulePage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              安排赛程 · 第 {editing?.code} 场（{editing?.home} vs {editing?.away}）
+              安排赛程 · 场{editing?.code}（{editing?.home} vs {editing?.away}）
             </DialogTitle>
             <DialogDescription>
               实时校验特殊禁赛日、场地人制兼容、时段开放场地、同场地与同队冲突。

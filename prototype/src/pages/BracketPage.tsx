@@ -51,7 +51,7 @@ function MatchCard({
       style={{ left: x, top: y, width: CARD_W, height: CARD_H }}
     >
       <div className="mb-1 flex items-center justify-between gap-1 text-[9.5px] text-muted-foreground">
-        <span className="truncate">第 {m.code} 场{m.venue ? ` · ${m.venue}` : ""}</span>
+        <span className="truncate">场{m.code}{m.venue ? ` · ${m.venue}` : ""}</span>
         <span className="shrink-0 tabular-nums">{m.date ? `${m.date} ${m.time}` : "待排期"}</span>
       </div>
       {([
