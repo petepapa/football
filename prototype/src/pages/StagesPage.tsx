@@ -463,7 +463,7 @@ export function StagesPage() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[13px] font-medium">{s.name}</span>
-                    {s.name !== s.format && <Badge variant="secondary">{s.format}</Badge>}
+                    <Badge variant="secondary">{s.format}</Badge>
                     <Badge
                       variant={
                         effectiveStatus(s) === "已生成"

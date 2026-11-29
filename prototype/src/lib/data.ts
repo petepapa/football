@@ -50,6 +50,7 @@ export interface MatchItem {
   stageId: string;
   stage: string;
   round: string;
+  group?: string;
   code: string;
   home: string;
   away: string;
@@ -120,14 +121,14 @@ export const competition = {
 };
 
 const gradeConfig = [
-  { grade: "三年级", prefix: "三", teams: 8, seeds: [], status: "ready" as DisciplineStatus, locked: 8, matches: 8 },
+  { grade: "三年级", prefix: "三", teams: 8, seeds: ["三1", "三5"], status: "ready" as DisciplineStatus, locked: 8, matches: 16 },
   { grade: "四年级", prefix: "四", teams: 9, seeds: ["四9", "四4", "四1"], status: "reviewing" as DisciplineStatus, locked: 5, matches: 9 },
   { grade: "五年级", prefix: "五", teams: 7, seeds: ["五7", "五1", "五5"], status: "registering" as DisciplineStatus, locked: 3, matches: 7 },
   { grade: "六年级", prefix: "六", teams: 6, seeds: ["六6", "六3", "六5"], status: "registering" as DisciplineStatus, locked: 0, matches: 6 },
 ];
 
 const stageSummary: Record<string, string> = {
-  三年级: "淘汰赛（8 队）",
+  三年级: "小组赛（2 组 8 队）→ 淘汰赛（4 强交叉）",
   四年级: "资格赛 → 淘汰赛（8 队 · 含季军赛）",
   五年级: "淘汰赛（7 队 · 含季军赛）",
   六年级: "淘汰赛 → 循环赛",
@@ -234,15 +235,32 @@ export const stages: StageItem[] = [
     id: "s2",
     disciplineId: "d1",
     seq: 1,
+    name: "小组赛",
+    format: "分组循环",
+    scope: "本设项全部 8 队",
+    config: "分 2 组 · 每组出线 2 队 · 交叉对阵",
+    draw: "自动抽签 · 种子 三1、三5 分入不同小组，其余 6 队随机落位",
+    rounds: "A / B 组单循环 · 第 1 轮 → 第 2 轮 → 第 3 轮（共 12 场）",
+    teams: 8,
+    advance: "淘汰赛 · 4 队",
+    advanceTeams: 4,
+    matches: 12,
+    status: "已生成",
+    isLast: false,
+  },
+  {
+    id: "s7",
+    disciplineId: "d1",
+    seq: 2,
     name: "淘汰赛",
     format: "淘汰赛",
-    scope: "本设项全部 8 队",
-    config: "单败淘汰 · 设季军赛",
-    draw: "自动抽签 · 8 队随机落位",
-    rounds: "8 进 4 4 场 → 半决赛 2 场 → 决赛 / 季军赛 2 场",
-    teams: 8,
-    matches: 8,
-    status: "已生成",
+    scope: "上一阶段晋级 4 队",
+    config: "单败淘汰 · 交叉对阵 · 设季军赛",
+    draw: "按上游规则自动映射（A组第1 vs B组第2、B组第1 vs A组第2）",
+    rounds: "半决赛 2 场 → 决赛 / 季军赛 2 场",
+    teams: 4,
+    matches: 4,
+    status: "待生成",
     isLast: true,
   },
   {
@@ -306,10 +324,18 @@ export const matches: MatchItem[] = [
   { id: "m10", disciplineId: "d3", stageId: "s3", stage: "淘汰赛", round: "7 进 4", code: "2", home: "五3", away: "轮空", status: "locked" },
   { id: "m11", disciplineId: "d3", stageId: "s3", stage: "淘汰赛", round: "7 进 4", code: "3", home: "五1", away: "五2", date: "11-26", time: "16:50", venue: "东场地", status: "scheduled" },
   { id: "m12", disciplineId: "d3", stageId: "s3", stage: "淘汰赛", round: "7 进 4", code: "4", home: "五5", away: "五4", date: "11-26", time: "16:50", venue: "西场地", status: "scheduled" },
-  { id: "m13", disciplineId: "d1", stageId: "s2", stage: "淘汰赛", round: "8 进 4", code: "1", home: "三1", away: "三7", date: "11-27", time: "11:20", venue: "东场地", status: "scheduled" },
-  { id: "m14", disciplineId: "d1", stageId: "s2", stage: "淘汰赛", round: "8 进 4", code: "2", home: "三2", away: "三8", date: "11-27", time: "11:20", venue: "西场地", status: "scheduled" },
-  { id: "m15", disciplineId: "d1", stageId: "s2", stage: "淘汰赛", round: "8 进 4", code: "3", home: "三5", away: "三4", date: "11-27", time: "16:50", venue: "东场地", status: "scheduled" },
-  { id: "m16", disciplineId: "d1", stageId: "s2", stage: "淘汰赛", round: "8 进 4", code: "4", home: "三3", away: "三6", date: "11-27", time: "16:50", venue: "西场地", status: "scheduled" },
+  { id: "m13", disciplineId: "d1", stageId: "s2", stage: "小组赛", group: "A 组", round: "第 1 轮", code: "1", home: "三1", away: "三2", date: "11-27", time: "11:20", venue: "东场地", status: "scheduled" },
+  { id: "m14", disciplineId: "d1", stageId: "s2", stage: "小组赛", group: "A 组", round: "第 1 轮", code: "2", home: "三3", away: "三4", date: "11-27", time: "11:20", venue: "西场地", status: "scheduled" },
+  { id: "m15", disciplineId: "d1", stageId: "s2", stage: "小组赛", group: "A 组", round: "第 2 轮", code: "3", home: "三1", away: "三3", date: "11-27", time: "16:50", venue: "东场地", status: "scheduled" },
+  { id: "m16", disciplineId: "d1", stageId: "s2", stage: "小组赛", group: "A 组", round: "第 2 轮", code: "4", home: "三2", away: "三4", date: "11-27", time: "16:50", venue: "西场地", status: "scheduled" },
+  { id: "m32", disciplineId: "d1", stageId: "s2", stage: "小组赛", group: "A 组", round: "第 3 轮", code: "5", home: "三1", away: "三4", date: "11-30", time: "16:50", venue: "东场地", status: "scheduled" },
+  { id: "m33", disciplineId: "d1", stageId: "s2", stage: "小组赛", group: "A 组", round: "第 3 轮", code: "6", home: "三2", away: "三3", date: "11-30", time: "16:50", venue: "西场地", status: "scheduled" },
+  { id: "m34", disciplineId: "d1", stageId: "s2", stage: "小组赛", group: "B 组", round: "第 1 轮", code: "7", home: "三5", away: "三6", date: "12-01", time: "11:20", venue: "东场地", status: "scheduled" },
+  { id: "m35", disciplineId: "d1", stageId: "s2", stage: "小组赛", group: "B 组", round: "第 1 轮", code: "8", home: "三7", away: "三8", date: "12-01", time: "11:20", venue: "西场地", status: "scheduled" },
+  { id: "m36", disciplineId: "d1", stageId: "s2", stage: "小组赛", group: "B 组", round: "第 2 轮", code: "9", home: "三5", away: "三7", date: "12-01", time: "16:50", venue: "西场地", status: "scheduled" },
+  { id: "m37", disciplineId: "d1", stageId: "s2", stage: "小组赛", group: "B 组", round: "第 2 轮", code: "10", home: "三6", away: "三8", date: "12-02", time: "16:50", venue: "西场地", status: "scheduled" },
+  { id: "m38", disciplineId: "d1", stageId: "s2", stage: "小组赛", group: "B 组", round: "第 3 轮", code: "11", home: "三5", away: "三8", date: "12-03", time: "16:50", venue: "西场地", status: "scheduled" },
+  { id: "m39", disciplineId: "d1", stageId: "s2", stage: "小组赛", group: "B 组", round: "第 3 轮", code: "12", home: "三6", away: "三7", date: "12-04", time: "11:20", venue: "西场地", status: "scheduled" },
   { id: "m17", disciplineId: "d2", stageId: "s6", stage: "淘汰赛", round: "半决赛", code: "6", home: "场2胜者", away: "场3胜者", date: "11-30", time: "11:20", venue: "东场地", status: "placeholder" },
   { id: "m18", disciplineId: "d2", stageId: "s6", stage: "淘汰赛", round: "半决赛", code: "7", home: "场4胜者", away: "场5胜者", date: "11-30", time: "11:20", venue: "西场地", status: "placeholder" },
   { id: "m19", disciplineId: "d3", stageId: "s3", stage: "淘汰赛", round: "半决赛", code: "5", home: "场1胜者", away: "五3", status: "placeholder" },
@@ -317,10 +343,10 @@ export const matches: MatchItem[] = [
   { id: "m21", disciplineId: "d4", stageId: "s5", stage: "循环赛", round: "第 1 轮", code: "4", home: "场1胜者", away: "场2胜者", date: "12-01", time: "16:50", venue: "东场地", status: "placeholder" },
   { id: "m22", disciplineId: "d4", stageId: "s5", stage: "循环赛", round: "第 2 轮", code: "5", home: "场2胜者", away: "场3胜者", date: "12-02", time: "16:50", venue: "东场地", status: "placeholder" },
   { id: "m23", disciplineId: "d4", stageId: "s5", stage: "循环赛", round: "第 3 轮", code: "6", home: "场3胜者", away: "场1胜者", date: "12-03", time: "16:50", venue: "东场地", status: "placeholder" },
-  { id: "m24", disciplineId: "d1", stageId: "s2", stage: "淘汰赛", round: "半决赛", code: "5", home: "场1胜者", away: "场2胜者", date: "12-02", time: "11:20", venue: "东场地", status: "placeholder" },
-  { id: "m25", disciplineId: "d1", stageId: "s2", stage: "淘汰赛", round: "半决赛", code: "6", home: "场3胜者", away: "场4胜者", date: "12-02", time: "11:20", venue: "西场地", status: "placeholder" },
-  { id: "m26", disciplineId: "d1", stageId: "s2", stage: "淘汰赛", round: "决赛", code: "7", home: "场5胜者", away: "场6胜者", date: "12-03", time: "11:20", venue: "东场地", status: "placeholder" },
-  { id: "m27", disciplineId: "d1", stageId: "s2", stage: "淘汰赛", round: "季军赛", code: "8", home: "场5负者", away: "场6负者", date: "12-03", time: "11:20", venue: "西场地", status: "placeholder" },
+  { id: "m24", disciplineId: "d1", stageId: "s7", stage: "淘汰赛", round: "半决赛", code: "13", home: "A组第1", away: "B组第2", date: "12-07", time: "11:20", venue: "东场地", status: "placeholder" },
+  { id: "m25", disciplineId: "d1", stageId: "s7", stage: "淘汰赛", round: "半决赛", code: "14", home: "B组第1", away: "A组第2", date: "12-07", time: "11:20", venue: "西场地", status: "placeholder" },
+  { id: "m26", disciplineId: "d1", stageId: "s7", stage: "淘汰赛", round: "决赛", code: "15", home: "场13胜者", away: "场14胜者", date: "12-08", time: "11:20", venue: "东场地", status: "placeholder" },
+  { id: "m27", disciplineId: "d1", stageId: "s7", stage: "淘汰赛", round: "季军赛", code: "16", home: "场13负者", away: "场14负者", date: "12-08", time: "11:20", venue: "西场地", status: "placeholder" },
   { id: "m28", disciplineId: "d2", stageId: "s6", stage: "淘汰赛", round: "决赛", code: "8", home: "场6胜者", away: "场7胜者", date: "12-04", time: "11:20", venue: "东场地", status: "placeholder" },
   { id: "m29", disciplineId: "d2", stageId: "s6", stage: "淘汰赛", round: "季军赛", code: "9", home: "场6负者", away: "场7负者", date: "12-04", time: "11:20", venue: "西场地", status: "placeholder" },
   { id: "m30", disciplineId: "d3", stageId: "s3", stage: "淘汰赛", round: "决赛", code: "7", home: "场5胜者", away: "场6胜者", date: "12-04", time: "16:50", venue: "东场地", status: "placeholder" },

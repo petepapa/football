@@ -6,7 +6,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Select } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { disciplines, stages, type MatchItem } from "@/lib/data";
 import { commitDraw, useDrawState } from "@/lib/drawStore";
 import { getMergedMatches, usePrototypeState } from "@/lib/prototypeStore";
@@ -18,10 +17,15 @@ const CARD_H = 74;
 const COL_GAP = 56;
 const ROW_GAP = 24;
 
-const seedSet = ["四9", "四4", "四1", "五7", "五1", "五5", "六6", "六3", "六5"];
+const seedSet = ["三1", "三5", "四9", "四4", "四1", "五7", "五1", "五5", "六6", "六3", "六5"];
 
 const isPendingSlot = (team: string) =>
-  team.includes("胜") || team.includes("负") || team === "轮空" || team.includes("签位");
+  team.includes("胜") ||
+  team.includes("负") ||
+  team === "轮空" ||
+  team.includes("签位") ||
+  team.includes("组第") ||
+  team.includes("积分第");
 
 function MatchCard({
   m,
@@ -91,6 +95,11 @@ function MatchCard({
                 )}
                 <span className="truncate">{team}</span>
               </span>
+              {seedSet.includes(team) && !isPendingSlot(team) && (
+                <span className={cn("shrink-0 text-[9px]", isPicked ? "text-primary-foreground/85" : "text-amber-600")}>
+                  种子
+                </span>
+              )}
               {isPendingSlot(team) && (
                 <span className={cn("shrink-0 text-[9px]", isPicked ? "text-primary-foreground/80" : "text-primary/70")}>
                   {team.includes("签位") ? "待抽签" : team === "轮空" ? "轮空" : "晋级位"}
@@ -109,6 +118,9 @@ export function BracketPage() {
   const { disciplineId: paramId } = useParams();
   const [searchParams] = useSearchParams();
   const [disciplineId, setDisciplineId] = React.useState(paramId ?? "d2");
+  const [groupFilter, setGroupFilter] = React.useState("all");
+  const [groupSwapMode, setGroupSwapMode] = React.useState(false);
+  const [pickedGroupTeam, setPickedGroupTeam] = React.useState<{ group: string; team: string } | null>(null);
 
   React.useEffect(() => {
     if (paramId && disciplines.some((d) => d.id === paramId)) {
@@ -175,8 +187,10 @@ export function BracketPage() {
     // 让后续轮次的对阵对齐到其来源两场的中间，季军赛固定在决赛下方
     const byCode = new Map(activeMatches.map((m) => [m.code, m]));
     const sourceOf = (label: string) => {
-      const hit = /^(胜|负)\s*([A-Za-z0-9]+)$/.exec(label);
-      return hit ? byCode.get(hit[2]) : undefined;
+      const newHit = /^场([0-9]+)(胜者|负者)$/.exec(label);
+      if (newHit) return byCode.get(newHit[1]);
+      const legacyHit = /^(胜|负)\s*([A-Za-z0-9]+)$/.exec(label);
+      return legacyHit ? byCode.get(legacyHit[2]) : undefined;
     };
     columns.forEach((col, ci) => {
       if (ci === 0) return;
@@ -212,12 +226,17 @@ export function BracketPage() {
         const midX = x1 + (x2 - x1) / 2;
         links.push({
           d: `M ${x1} ${y1} H ${midX} V ${y2} H ${x2}`,
-          kind: label.startsWith("胜") ? "win" : "lose",
+          kind: label.includes("胜") ? "win" : "lose",
         });
       });
     });
 
-    return { canvasH, canvasW, positions, links };
+    const actualCanvasH = Math.max(
+      canvasH,
+      ...Array.from(positions.values()).map((p) => p.y + CARD_H + 8)
+    );
+
+    return { canvasH: actualCanvasH, canvasW, positions, links };
   })();
 
   const handlePickSlot = (matchId: string, side: "home" | "away", team: string) => {
@@ -268,7 +287,7 @@ export function BracketPage() {
             {isKnockout && (
               <div className="hidden items-center gap-3 text-[11px] text-muted-foreground md:flex">
                 <span className="flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-sm border border-primary/30 bg-accent" />
+                  <span className="h-2.5 w-2.5 rounded-sm border border-amber-300 bg-amber-50" />
                   种子队
                 </span>
                 <span className="flex items-center gap-1">
@@ -314,7 +333,6 @@ export function BracketPage() {
                         ? "待抽签落位"
                         : "已落位";
                   const isPending = stageStatus !== "已落位";
-                  const showFormat = s.name !== s.format;
                   return (
                     <React.Fragment key={s.id}>
                       {idx > 0 && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />}
@@ -324,6 +342,9 @@ export function BracketPage() {
                           setActiveStageId(s.id);
                           setRoundFilter("all");
                           setTeamFilter("all");
+                          setGroupFilter("all");
+                          setGroupSwapMode(false);
+                          setPickedGroupTeam(null);
                           navigate(`/bracket/${disciplineId}?stage=${s.id}`, { replace: true });
                         }}
                         aria-pressed={activeTab}
@@ -348,10 +369,10 @@ export function BracketPage() {
                           <span className={cn("text-[12.5px]", activeTab ? "font-semibold text-primary" : "font-medium")}>
                             {s.name}
                           </span>
-                          <span className="text-[11px] text-muted-foreground">
-                            {showFormat ? `${s.format} · ` : ""}
-                            {s.matches} 场
-                          </span>
+                          <Badge variant="secondary" className="h-4 px-1.5 text-[9.5px] font-normal">
+                            {s.format}
+                          </Badge>
+                          <span className="text-[11px] text-muted-foreground">{s.matches} 场</span>
                           <Badge
                             variant={isPending ? "warning" : "success"}
                             className="h-4 px-1.5 text-[9.5px] font-normal"
@@ -463,6 +484,390 @@ export function BracketPage() {
                 </div>
               </div>
             </CardContent>
+          ) : activeStage?.format === "分组循环" ? (
+            (() => {
+              const groupNames = Array.from(new Set(activeMatches.map((m) => m.group ?? "A 组")));
+              const groupsData = groupNames.map((gName) => {
+                const gMatches = activeMatches.filter((m) => (m.group ?? "A 组") === gName);
+                const gTeams = Array.from(new Set(gMatches.flatMap((m) => [m.home, m.away])));
+                return { name: gName, teams: gTeams, matches: gMatches };
+              });
+              const visibleGroups =
+                groupFilter === "all" ? groupsData : groupsData.filter((g) => g.name === groupFilter);
+              const visibleGroupMatches = activeMatches.filter((m) => {
+                const gName = m.group ?? "A 组";
+                if (groupFilter !== "all" && gName !== groupFilter) return false;
+                if (roundFilter !== "all" && m.round !== roundFilter) return false;
+                if (teamFilter !== "all" && m.home !== teamFilter && m.away !== teamFilter) return false;
+                return true;
+              });
+              const allGroupTeams = Array.from(new Set(activeMatches.flatMap((m) => [m.home, m.away])));
+
+              const handlePickGroupTeam = (gName: string, team: string) => {
+                if (!groupSwapMode || !activeStage) return;
+                if (!pickedGroupTeam) {
+                  setPickedGroupTeam({ group: gName, team });
+                  return;
+                }
+                if (pickedGroupTeam.team === team) {
+                  setPickedGroupTeam(null);
+                  return;
+                }
+                const teamA = pickedGroupTeam.team;
+                const teamB = team;
+                const updated = activeMatches.map((m) => ({
+                  matchId: m.id,
+                  home: m.home === teamA ? teamB : m.home === teamB ? teamA : m.home,
+                  away: m.away === teamA ? teamB : m.away === teamB ? teamA : m.away,
+                }));
+                commitDraw(activeStage.id, updated);
+                toast.success(`已互换「${teamA}」与「${teamB}」的分组签位，组内对阵已同步更新`);
+                setPickedGroupTeam(null);
+              };
+
+              return (
+                <CardContent className="grid gap-4 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11.5px] text-muted-foreground">
+                      {activeStage.config}（上游全组完赛锁榜后自动回填至下一阶段）
+                    </span>
+                    <Button
+                      size="sm"
+                      variant={groupSwapMode ? "default" : "outline"}
+                      onClick={() => {
+                        setGroupSwapMode((v) => !v);
+                        setPickedGroupTeam(null);
+                      }}
+                    >
+                      <ArrowLeftRight className="h-3.5 w-3.5" />
+                      {groupSwapMode ? "完成微调" : "微调分组签位"}
+                    </Button>
+                  </div>
+
+                  {groupSwapMode && (
+                    <div className="rounded-lg border border-primary/30 bg-primary/5 px-3.5 py-2 text-[11.5px] text-foreground">
+                      {pickedGroupTeam
+                        ? `已选中「${pickedGroupTeam.group} · ${pickedGroupTeam.team}」，再点击任意一支球队（支持跨组）即可互换签位。`
+                        : "签位微调已开启：点击下方分组名单中任意两支球队，即可组内或跨组互换，赛程时间与场地保留不变。"}
+                    </div>
+                  )}
+
+                  {/* 分组名单卡 */}
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {groupsData.map((g) => (
+                      <div key={g.name} className="rounded-lg border bg-muted/20 p-3">
+                        <div className="mb-2 flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <Badge variant="secondary">{g.name}</Badge>
+                            <span className="text-[11px] text-muted-foreground">
+                              {g.teams.length} 队 · 组内单循环 {g.matches.length} 场
+                            </span>
+                          </div>
+                          <span className="text-[10.5px] text-primary">前 2 名出线</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {g.teams.map((t, idx) => {
+                            const isPicked = pickedGroupTeam?.team === t;
+                            return (
+                              <button
+                                key={`${g.name}-${t}`}
+                                type="button"
+                                onClick={() => handlePickGroupTeam(g.name, t)}
+                                className={cn(
+                                  "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] transition-colors",
+                                  seedSet.includes(t) && !isPicked && "border-amber-300 bg-amber-50 font-medium text-amber-700",
+                                  !seedSet.includes(t) && !isPicked && "bg-card",
+                                  groupSwapMode && "cursor-pointer hover:border-primary",
+                                  !groupSwapMode && "cursor-default",
+                                  isPicked && "border-primary bg-primary text-primary-foreground"
+                                )}
+                              >
+                                <span className="text-[10px] opacity-70">{idx + 1}</span>
+                                <span>{t}</span>
+                                {seedSet.includes(t) && !isPicked && (
+                                  <span className="text-[9.5px] opacity-80">种子</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* 工具栏：小组切换 + 双视图 + 轮次/球队筛选 */}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex rounded-lg border bg-muted/40 p-0.5">
+                        {[
+                          { id: "all", label: "全部小组" },
+                          ...groupsData.map((g) => ({ id: g.name, label: `${g.name}（${g.teams.length} 队）` })),
+                        ].map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setGroupFilter(tab.id)}
+                            className={cn(
+                              "rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
+                              groupFilter === tab.id
+                                ? "bg-card font-medium text-foreground shadow-sm"
+                                : "text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="inline-flex rounded-lg border bg-muted/40 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setRrView("list")}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
+                            rrView === "list"
+                              ? "bg-card font-medium text-foreground shadow-sm"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          <List className="h-3.5 w-3.5" />
+                          对阵列表
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRrView("matrix")}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
+                            rrView === "matrix"
+                              ? "bg-card font-medium text-foreground shadow-sm"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          <Grid3X3 className="h-3.5 w-3.5" />
+                          交锋矩阵（按组独立）
+                        </button>
+                      </div>
+
+                      {rrView === "list" && (
+                        <>
+                          <div className="h-4 w-px bg-border" />
+                          <div className="flex flex-wrap items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setRoundFilter("all")}
+                              className={cn(
+                                "rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
+                                roundFilter === "all"
+                                  ? "bg-primary/10 font-medium text-primary"
+                                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                              )}
+                            >
+                              全部轮次
+                            </button>
+                            {roundOrder.map((r) => (
+                              <button
+                                key={r}
+                                type="button"
+                                onClick={() => setRoundFilter(r)}
+                                className={cn(
+                                  "rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
+                                  roundFilter === r
+                                    ? "bg-primary/10 font-medium text-primary"
+                                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                                )}
+                              >
+                                {r}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    {rrView === "list" && (
+                      <Select
+                        value={teamFilter}
+                        onChange={(e) => setTeamFilter(e.target.value)}
+                        className="h-8 w-[145px] text-[11.5px]"
+                      >
+                        <option value="all">全部球队（{allGroupTeams.length} 队）</option>
+                        {allGroupTeams.map((t) => (
+                          <option key={t} value={t}>
+                            仅看：{t}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </div>
+
+                  {rrView === "list" ? (
+                    <div className="grid gap-3">
+                      {visibleGroupMatches.length === 0 ? (
+                        <div className="rounded-lg border py-8 text-center text-[12px] text-muted-foreground">
+                          当前筛选条件下暂无比赛。
+                        </div>
+                      ) : (
+                        (roundFilter === "all" ? roundOrder : [roundFilter]).map((round) => {
+                          const rMatches = visibleGroupMatches.filter((m) => m.round === round);
+                          if (rMatches.length === 0) return null;
+                          return (
+                            <div key={round} className="overflow-hidden rounded-lg border">
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-3.5 py-2 text-[11.5px]">
+                                <span className="font-medium text-foreground">
+                                  {round}
+                                  <span className="ml-2 font-normal text-muted-foreground">共 {rMatches.length} 场</span>
+                                </span>
+                                <span className="text-[11px] text-muted-foreground">组内单循环</span>
+                              </div>
+                              <div className="divide-y">
+                                {rMatches.map((m) => {
+                                  const pending = isPendingSlot(m.home) || isPendingSlot(m.away);
+                                  return (
+                                    <div
+                                      key={m.id}
+                                      className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-[12px]"
+                                    >
+                                      <div className="flex min-w-[220px] flex-1 items-center gap-2.5">
+                                        {m.group && (
+                                          <Badge variant="secondary" className="text-[10px]">
+                                            {m.group}
+                                          </Badge>
+                                        )}
+                                        <Badge variant="outline" className="min-w-[44px] justify-center font-mono text-[10.5px]">
+                                          场{m.code}
+                                        </Badge>
+                                        <span className={cn("font-medium", isPendingSlot(m.home) && "text-muted-foreground")}>
+                                          {m.home}
+                                        </span>
+                                        <span className="text-[11px] text-muted-foreground">vs</span>
+                                        <span className={cn("font-medium", isPendingSlot(m.away) && "text-muted-foreground")}>
+                                          {m.away}
+                                        </span>
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-4 text-[11.5px] text-muted-foreground">
+                                        <span className="inline-flex items-center gap-1 tabular-nums">
+                                          <CalendarDays className="h-3 w-3 shrink-0" />
+                                          {m.date ? `${m.date} ${m.time}` : "待排期"}
+                                        </span>
+                                        <span className="inline-flex items-center gap-1">
+                                          <MapPin className="h-3 w-3 shrink-0" />
+                                          {m.venue ?? "未定"}
+                                        </span>
+                                        <Badge variant={pending ? "warning" : "secondary"}>
+                                          {pending ? "待定对阵" : "已落位"}
+                                        </Badge>
+                                        <Button
+                                          size="sm"
+                                          variant="ghost"
+                                          onClick={() => navigate("/schedule?view=discipline")}
+                                        >
+                                          <SlidersHorizontal className="h-3 w-3" />
+                                          调场
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  ) : (
+                    /* 分组循环交锋矩阵：单列全宽纵向排列 + 单循环仅显示上三角，避免多队拥挤 */
+                    <div className="grid grid-cols-1 gap-4">
+                      {visibleGroups.map((g) => {
+                        const findM = (a: string, b: string) =>
+                          g.matches.find((m) => (m.home === a && m.away === b) || (m.home === b && m.away === a));
+                        return (
+                          <div key={g.name} className="overflow-x-auto rounded-lg border">
+                            <div className="flex items-center justify-between border-b bg-muted/40 px-3.5 py-2 text-[12px]">
+                              <span className="font-medium">
+                                {g.name} 交锋矩阵（{g.teams.length}×{g.teams.length} · 单循环上三角）
+                              </span>
+                              <span className="text-[11px] text-muted-foreground">每组前 2 名出线</span>
+                            </div>
+                            <table className="w-full min-w-[480px] border-collapse text-center text-[11.5px]">
+                              <thead>
+                                <tr>
+                                  <th className="sticky left-0 z-10 w-[112px] border-b border-r bg-muted px-3 py-2 text-left font-medium text-muted-foreground">
+                                    球队 \ 对手
+                                  </th>
+                                  {g.teams.map((t) => (
+                                    <th
+                                      key={t}
+                                      className="min-w-[96px] border-b border-r bg-muted/40 px-2.5 py-2 font-medium last:border-r-0"
+                                    >
+                                      {t}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {g.teams.map((rowT, rowIdx) => (
+                                  <tr key={rowT}>
+                                    <td className="sticky left-0 z-10 border-b border-r bg-card px-3 py-2.5 text-left font-medium">
+                                      {rowT}
+                                    </td>
+                                    {g.teams.map((colT, colIdx) => {
+                                      if (rowIdx === colIdx) {
+                                        return (
+                                          <td
+                                            key={colT}
+                                            className="border-b border-r bg-muted/30 px-2 py-2.5 text-muted-foreground/40 last:border-r-0"
+                                          >
+                                            —
+                                          </td>
+                                        );
+                                      }
+                                      if (colIdx < rowIdx) {
+                                        return (
+                                          <td
+                                            key={colT}
+                                            className="border-b border-r bg-muted/15 px-2 py-2.5 text-muted-foreground/25 last:border-r-0"
+                                          >
+                                            ·
+                                          </td>
+                                        );
+                                      }
+                                      const gm = findM(rowT, colT);
+                                      return (
+                                        <td key={colT} className="border-b border-r px-2.5 py-2 last:border-r-0">
+                                          {gm ? (
+                                            <div className="leading-tight">
+                                              <div className="font-medium text-primary">
+                                                场{gm.code} · {gm.round}
+                                              </div>
+                                              <div className="mt-0.5 text-[10px] tabular-nums text-muted-foreground">
+                                                {gm.date ? `${gm.date} ${gm.time}` : "待排期"}
+                                              </div>
+                                            </div>
+                                          ) : (
+                                            <span className="text-muted-foreground/40">—</span>
+                                          )}
+                                        </td>
+                                      );
+                                    })}
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3.5 py-2 text-[11px] text-muted-foreground">
+                    <span>
+                      单循环交锋矩阵仅展示右上半区（避免同一场次重复显示）；各组独立全宽排版，适配 4–8 队小组。
+                    </span>
+                    <span>全组完赛锁榜后自动将 A组第1、B组第2 等占位回填至下一阶段</span>
+                  </div>
+                </CardContent>
+              );
+            })()
           ) : (
             (() => {
               const rrTeams = Array.from(
@@ -569,82 +974,82 @@ export function BracketPage() {
                   </div>
 
                   {rrView === "list" ? (
-                    <div className="overflow-x-auto rounded-lg border">
-                      <Table>
-                        <TableHeader className="bg-muted/40">
-                          <TableRow>
-                            <TableHead className="w-[88px]">轮次</TableHead>
-                            <TableHead className="w-[76px]">场次</TableHead>
-                            <TableHead>对阵双方</TableHead>
-                            <TableHead>比赛时间</TableHead>
-                            <TableHead>场地</TableHead>
-                            <TableHead>状态</TableHead>
-                            <TableHead className="text-right">操作</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {visibleMatches.length === 0 && (
-                            <TableRow>
-                              <TableCell colSpan={7} className="py-8 text-center text-[12px] text-muted-foreground">
-                                当前筛选条件下暂无比赛。
-                              </TableCell>
-                            </TableRow>
-                          )}
-                          {visibleMatches.map((m) => {
-                            const pending = isPendingSlot(m.home) || isPendingSlot(m.away);
-                            return (
-                              <TableRow key={m.id}>
-                                <TableCell className="text-[12px] text-muted-foreground">
-                                  {m.round}
-                                </TableCell>
-                                <TableCell>
-                                  <Badge variant="outline" className="font-mono text-[10.5px]">
-                                    {m.code} 场
-                                  </Badge>
-                                </TableCell>
-                                <TableCell>
-                                  <div className="flex items-center gap-2 text-[12.5px]">
-                                    <span className={cn("font-medium", isPendingSlot(m.home) && "text-muted-foreground")}>
-                                      {m.home}
-                                    </span>
-                                    <span className="text-[11px] text-muted-foreground">vs</span>
-                                    <span className={cn("font-medium", isPendingSlot(m.away) && "text-muted-foreground")}>
-                                      {m.away}
-                                    </span>
-                                  </div>
-                                </TableCell>
-                                <TableCell className="text-[12px] tabular-nums text-muted-foreground">
-                                  <span className="inline-flex items-center gap-1">
-                                    <CalendarDays className="h-3 w-3 shrink-0" />
-                                    {m.date ? `${m.date} ${m.time}` : "待排期"}
+                    <div className="grid gap-3">
+                      {visibleMatches.length === 0 ? (
+                        <div className="rounded-lg border py-8 text-center text-[12px] text-muted-foreground">
+                          当前筛选条件下暂无比赛。
+                        </div>
+                      ) : (
+                        (roundFilter === "all" ? roundOrder : [roundFilter]).map((round) => {
+                          const rMatches = visibleMatches.filter((m) => m.round === round);
+                          if (rMatches.length === 0) return null;
+                          const roundAllMatches = activeMatches.filter((m) => m.round === round);
+                          const playingInRound = new Set(roundAllMatches.flatMap((m) => [m.home, m.away]));
+                          const byeTeams = rrTeams.filter((t) => !playingInRound.has(t));
+                          return (
+                            <div key={round} className="overflow-hidden rounded-lg border">
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-3.5 py-2 text-[11.5px]">
+                                <span className="font-medium text-foreground">
+                                  {round}
+                                  <span className="ml-2 font-normal text-muted-foreground">
+                                    共 {rMatches.length} 场
                                   </span>
-                                </TableCell>
-                                <TableCell className="text-[12px] text-muted-foreground">
-                                  <span className="inline-flex items-center gap-1">
-                                    <MapPin className="h-3 w-3 shrink-0" />
-                                    {m.venue ?? "未定"}
+                                </span>
+                                {byeTeams.length > 0 && (
+                                  <span className="text-[11px] text-muted-foreground">
+                                    本轮轮空：<strong className="font-medium text-foreground">{byeTeams.join("、")}</strong>
                                   </span>
-                                </TableCell>
-                                <TableCell>
-                                  <Badge variant={pending ? "warning" : "secondary"}>
-                                    {pending ? "待上游晋级" : "已落位"}
-                                  </Badge>
-                                </TableCell>
-                                <TableCell className="text-right">
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={() => navigate("/schedule?view=discipline")}
-                                  >
-                                    <SlidersHorizontal className="h-3 w-3" />
-                                    调场
-                                  </Button>
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })}
-                        </TableBody>
-                      </Table>
+                                )}
+                              </div>
+                              <div className="divide-y">
+                                {rMatches.map((m) => {
+                                  const pending = isPendingSlot(m.home) || isPendingSlot(m.away);
+                                  return (
+                                    <div
+                                      key={m.id}
+                                      className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-[12px]"
+                                    >
+                                      <div className="flex min-w-[220px] flex-1 items-center gap-2.5">
+                                        <Badge variant="outline" className="min-w-[44px] justify-center font-mono text-[10.5px]">
+                                          场{m.code}
+                                        </Badge>
+                                        <span className={cn("font-medium", isPendingSlot(m.home) && "text-muted-foreground")}>
+                                          {m.home}
+                                        </span>
+                                        <span className="text-[11px] text-muted-foreground">vs</span>
+                                        <span className={cn("font-medium", isPendingSlot(m.away) && "text-muted-foreground")}>
+                                          {m.away}
+                                        </span>
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-4 text-[11.5px] text-muted-foreground">
+                                        <span className="inline-flex items-center gap-1 tabular-nums">
+                                          <CalendarDays className="h-3 w-3 shrink-0" />
+                                          {m.date ? `${m.date} ${m.time}` : "待排期"}
+                                        </span>
+                                        <span className="inline-flex items-center gap-1">
+                                          <MapPin className="h-3 w-3 shrink-0" />
+                                          {m.venue ?? "未定"}
+                                        </span>
+                                        <Badge variant={pending ? "warning" : "secondary"}>
+                                          {pending ? "待定对阵" : "已落位"}
+                                        </Badge>
+                                        <Button
+                                          size="sm"
+                                          variant="ghost"
+                                          onClick={() => navigate("/schedule?view=discipline")}
+                                        >
+                                          <SlidersHorizontal className="h-3 w-3" />
+                                          调场
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
                     </div>
                   ) : (
                     /* 交锋矩阵：全宽承载 + 首列 sticky 冻结 + 横向滚动（适配 8-12 队大循环） */
@@ -669,7 +1074,7 @@ export function BracketPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {rrTeams.map((rowTeam) => (
+                          {rrTeams.map((rowTeam, rowIdx) => (
                             <tr key={rowTeam}>
                               <td
                                 className={cn(
@@ -679,14 +1084,24 @@ export function BracketPage() {
                               >
                                 {rowTeam}
                               </td>
-                              {rrTeams.map((colTeam) => {
-                                if (rowTeam === colTeam) {
+                              {rrTeams.map((colTeam, colIdx) => {
+                                if (rowIdx === colIdx) {
                                   return (
                                     <td
                                       key={colTeam}
-                                      className="border-b border-r bg-muted/20 px-2 py-2.5 text-muted-foreground/40 last:border-r-0"
+                                      className="border-b border-r bg-muted/30 px-2 py-2.5 text-muted-foreground/40 last:border-r-0"
                                     >
                                       —
+                                    </td>
+                                  );
+                                }
+                                if (colIdx < rowIdx) {
+                                  return (
+                                    <td
+                                      key={colTeam}
+                                      className="border-b border-r bg-muted/15 px-2 py-2.5 text-muted-foreground/25 last:border-r-0"
+                                    >
+                                      ·
                                     </td>
                                   );
                                 }
@@ -705,7 +1120,7 @@ export function BracketPage() {
                                     {match ? (
                                       <div className="leading-tight">
                                         <div className="font-medium text-primary">
-                                          {match.code} 场 · {match.round}
+                                          场{match.code} · {match.round}
                                         </div>
                                         <div className="mt-0.5 text-[10px] tabular-nums text-muted-foreground">
                                           {match.date ? `${match.date} ${match.time}` : "待排期"}
@@ -727,7 +1142,7 @@ export function BracketPage() {
                   {/* 底部一行轻提示 */}
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3.5 py-2 text-[11px] text-muted-foreground">
                     <span>
-                      单循环积分制（胜 3 · 平 1 · 负 0），每两支球队交手 1 次；上游完赛认证后占位自动解析为真实球队，无需重排。
+                      单循环积分制（胜 3 · 平 1 · 负 0），每两支球队交手 1 次；上游完赛后占位自动回填真实球队，无需重排。
                     </span>
                     <span>支持 8–12 队大循环：矩阵视图首列冻结可横向滚动</span>
                   </div>

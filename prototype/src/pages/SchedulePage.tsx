@@ -79,7 +79,12 @@ const statusText: Record<string, { label: string; variant: "secondary" | "warnin
 };
 
 const isRealTeam = (name: string) =>
-  !name.includes("胜") && !name.includes("负") && name !== "轮空" && !name.includes("签位");
+  !name.includes("胜") &&
+  !name.includes("负") &&
+  name !== "轮空" &&
+  !name.includes("签位") &&
+  !name.includes("组第") &&
+  !name.includes("积分第");
 
 function findBlackoutReason(dateShort: string, blackouts: BlackoutItem[]) {
   for (const b of blackouts) {
