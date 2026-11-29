@@ -74,7 +74,7 @@ const PICKABLE_DATES = [
 
 const statusText: Record<string, { label: string; variant: "secondary" | "warning" | "muted" }> = {
   scheduled: { label: "已排期", variant: "secondary" },
-  placeholder: { label: "占位待定", variant: "warning" },
+  placeholder: { label: "待定对阵", variant: "warning" },
   locked: { label: "轮空", variant: "muted" },
 };
 
@@ -479,8 +479,8 @@ export function SchedulePage() {
           warn && "border-amber-300 bg-amber-50/50"
         )}
       >
-        <Badge variant="outline" className="w-11 justify-center font-mono text-[10px]">
-          {m.code} 场
+        <Badge variant="outline" className="min-w-[54px] justify-center font-mono text-[10px]">
+          第 {m.code} 场
         </Badge>
         <div className="flex min-w-[74px] items-center gap-1 text-[11px] text-muted-foreground">
           <MapPin className="h-3 w-3 shrink-0" />
@@ -676,7 +676,7 @@ export function SchedulePage() {
                                   <span className="font-semibold">{m.away}</span>
                                 </div>
                                 <Badge variant="outline" className="font-mono text-[10px]">
-                                  {m.code} 场
+                                  第 {m.code} 场
                                 </Badge>
                               </div>
                               <div className="flex items-center justify-between border-t pt-2 text-[11px] text-muted-foreground">
@@ -745,8 +745,8 @@ export function SchedulePage() {
                                 warn && "border-amber-300 bg-amber-50/50"
                               )}
                             >
-                              <Badge variant="outline" className="w-11 justify-center font-mono text-[10px]">
-                                {m.code} 场
+                              <Badge variant="outline" className="min-w-[54px] justify-center font-mono text-[10px]">
+                                第 {m.code} 场
                               </Badge>
                               <span className="w-[105px] text-[11px] tabular-nums text-muted-foreground">
                                 {m.date ? `${m.date} ${m.time}` : "未排期"}
