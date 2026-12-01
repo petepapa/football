@@ -81,8 +81,8 @@
   }
 
   .phone-shell {
-    width: 390px;
-    height: 780px;
+    width: 376px;
+    height: 740px;
     border-radius: 42px;
     background: #0d1a16;
     padding: 10px;
@@ -91,15 +91,67 @@
   }
 
   .phone-screen {
+    --m-canvas: #f5f7f6;
+    --m-surface: #ffffff;
+    --m-elevated: #ffffff;
+    --m-subtle: #eff3f1;
+    --m-border: #e2e8e5;
+    --m-border-subtle: #edf2ef;
+    --m-fg: #0f172a;
+    --m-fg-muted: #52635c;
+    --m-fg-faint: #84968e;
+    --m-brand: #0f3d2e;
+    --m-brand-fg: #ffffff;
+    --m-brand-soft: #ecfdf5;
+    --m-brand-text: #047857;
+    --m-brand-border: #a7f3d0;
+    --m-amber-soft: #fffbeb;
+    --m-amber-text: #b45309;
+    --m-amber-border: #fde68a;
+    --m-rose-soft: #fff1f2;
+    --m-rose-text: #be123c;
+    --m-rose-border: #fecdd3;
+    --m-sky-soft: #f0f9ff;
+    --m-sky-text: #0369a1;
+    --m-sky-border: #bae6fd;
     width: 100%;
     height: 100%;
     border-radius: 34px;
     overflow: hidden;
-    background: #f6f8f7;
+    background: var(--m-canvas);
+    color: var(--m-fg);
     display: flex;
     flex-direction: column;
     position: relative;
     color-scheme: light;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  .phone-screen[data-phone-theme="dark"] {
+    --m-canvas: #0b1210;
+    --m-surface: #141f1c;
+    --m-elevated: #182521;
+    --m-subtle: #1d2c27;
+    --m-border: #263832;
+    --m-border-subtle: #1e2e29;
+    --m-fg: #ecf4f0;
+    --m-fg-muted: #9ab0a7;
+    --m-fg-faint: #677e75;
+    --m-brand: #10b981;
+    --m-brand-fg: #052017;
+    --m-brand-soft: rgba(16, 185, 129, 0.14);
+    --m-brand-text: #34d399;
+    --m-brand-border: rgba(52, 211, 153, 0.30);
+    --m-amber-soft: rgba(245, 158, 11, 0.14);
+    --m-amber-text: #fbbf24;
+    --m-amber-border: rgba(251, 191, 36, 0.30);
+    --m-rose-soft: rgba(244, 63, 94, 0.15);
+    --m-rose-text: #fda4af;
+    --m-rose-border: rgba(251, 113, 133, 0.30);
+    --m-sky-soft: rgba(56, 189, 248, 0.14);
+    --m-sky-text: #7dd3fc;
+    --m-sky-border: rgba(125, 211, 252, 0.30);
+    color-scheme: dark;
   }
 
   .phone-notch {
@@ -169,19 +221,125 @@
   box-shadow: none;
 }
 
-/* 手机预览保持浅色，模拟真实家长端 H5 */
-.dark .phone-screen .bg-white {
-  background-color: #ffffff;
+.dark .phone-shell {
+  background: linear-gradient(145deg, #d8e2dd 0%, #aebdb6 52%, #cbd7d1 100%);
+  box-shadow: 0 24px 54px -26px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.35);
 }
-.dark .phone-screen .bg-amber-50 {
-  background-color: #fffbeb;
+
+.dark .phone-notch {
+  background: #23302b;
 }
-.dark .phone-screen .text-amber-800 {
-  color: #92400e;
+
+/* 隐藏手机模拟屏幕内的所有滚动条，保留正常滑动交互 */
+.phone-screen,
+.phone-screen * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
-.dark .phone-screen .bg-emerald-50 {
-  background-color: #ecfdf5;
+
+.phone-screen::-webkit-scrollbar,
+.phone-screen *::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
-.dark .phone-screen .text-emerald-700 {
-  color: #047857;
+
+/* 移动端原型展示：方向转场动画 (300ms) */
+@keyframes mobileEnterPush {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes mobileExitPush {
+  from {
+    transform: translateX(0);
+    filter: brightness(1);
+  }
+  to {
+    transform: translateX(-28%);
+    filter: brightness(0.92);
+  }
+}
+
+@keyframes mobileEnterPop {
+  from {
+    transform: translateX(-28%);
+    filter: brightness(0.92);
+  }
+  to {
+    transform: translateX(0);
+    filter: brightness(1);
+  }
+}
+
+@keyframes mobileExitPop {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes mobileEnterTab {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mobileSheetUp {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.mobile-enter-push {
+  animation: mobileEnterPush 300ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mobile-exit-push {
+  animation: mobileExitPush 300ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mobile-enter-pop {
+  animation: mobileEnterPop 300ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mobile-exit-pop {
+  animation: mobileExitPop 300ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mobile-enter-tab {
+  animation: mobileEnterTab 180ms ease-out forwards;
+}
+
+.mobile-sheet-up {
+  animation: mobileSheetUp 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 高亮可交互热区 */
+.hotspot-active [data-hotspot="true"] {
+  outline: 2px solid #10b981;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+  transition: box-shadow 150ms ease, outline 150ms ease;
+}
+
+/* 保留滚动能力但隐藏视觉滚动条（如左侧导航栏） */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

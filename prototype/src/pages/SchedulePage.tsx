@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  Filter,
   MapPin,
   SlidersHorizontal,
   Sparkles,
@@ -34,8 +35,10 @@ import {
   calcDurationMinutes,
   clearMatchSchedule,
   formatBlackoutRange,
+  getMatchExecution,
   getMergedMatches,
   isDateInBlackout,
+  isMatchLockedForSchedule,
   updateMatchSchedule,
   usePrototypeState,
   type BlackoutItem,
@@ -274,6 +277,7 @@ export function SchedulePage() {
   // 选定设项内「已过排定日期但未录成绩」的未开赛场次（默认跳过，防误洗已踢完待补录比赛）
   const pastUnrecordedInScope = React.useMemo(() => {
     return realMatches.filter((m) => {
+      if (isMatchLockedForSchedule(m.id)) return false;
       if (autoDiscipline !== "all" && m.disciplineId !== autoDiscipline) return false;
       return Boolean(m.date && m.date < SIMULATED_TODAY);
     });
@@ -281,14 +285,16 @@ export function SchedulePage() {
 
   const manualInScope = React.useMemo(() => {
     return realMatches.filter((m) => {
+      if (isMatchLockedForSchedule(m.id)) return false;
       if (autoDiscipline !== "all" && m.disciplineId !== autoDiscipline) return false;
       return Boolean(m.date && matchSchedules[m.id]?.manual);
     });
   }, [realMatches, autoDiscipline, matchSchedules]);
 
-  // 一键自动排期 / 范围重排目标场次（仅限未开赛场次）
+  // 一键自动排期 / 范围重排目标场次（仅限「未开始且未检录」场次）
   const autoTargetMatches = React.useMemo(() => {
     return realMatches.filter((m) => {
+      if (isMatchLockedForSchedule(m.id)) return false;
       if (autoDiscipline !== "all" && m.disciplineId !== autoDiscipline) return false;
       if (autoScope === "unscheduled") return !m.date || !m.time || !m.venue;
       if (!includePastDates && m.date && m.date < SIMULATED_TODAY) return false;
@@ -439,16 +445,16 @@ export function SchedulePage() {
       "【校园足球赛程变更通知】以下比赛时间或场地有调整，请各位班主任/领队留意：",
       ...changedItems.map((p) => {
         const before = p.wasScheduled ? `${p.oldDate} ${p.oldTime} ${p.oldVenue}` : "待排期";
-        return `• 第 ${p.match.code} 场（${p.match.home} vs ${p.match.away}）：原 ${before} → 改为 ${p.newDate} ${p.newTime} ${p.newVenue}`;
+        return `• 场${p.match.code}（${p.match.home} vs ${p.match.away}）：原 ${before} → 改为 ${p.newDate} ${p.newTime} ${p.newVenue}`;
       }),
     ];
     navigator.clipboard?.writeText(lines.join("\n"));
     toast.success(`已复制 ${changedItems.length} 条变更通知，可直接粘贴至班主任群`);
   };
 
-  // 按日批量顺延
+  // 按日批量顺延（跳过已完赛或已检录锁定场次）
   const shiftAffectedMatches = React.useMemo(
-    () => scheduledMatches.filter((m) => m.date && m.date >= shiftFromDate),
+    () => scheduledMatches.filter((m) => m.date && m.date >= shiftFromDate && !isMatchLockedForSchedule(m.id)),
     [scheduledMatches, shiftFromDate]
   );
 
@@ -499,14 +505,27 @@ export function SchedulePage() {
         <span className="text-[11px] text-muted-foreground">
           {disciplineNameOf(m.disciplineId)} · {m.round}
         </span>
-        {warn ? (
-          <Badge variant="warning">{warn}</Badge>
-        ) : (
-          <Badge variant={statusText[m.status].variant}>{statusText[m.status].label}</Badge>
-        )}
-        <Button size="sm" variant="ghost" onClick={() => openScheduleModal(m)}>
+        {(() => {
+          const exec = getMatchExecution(m.id);
+          if (exec.state === "FINISHED") {
+            return <Badge variant="success">已完赛 {exec.homeScore}:{exec.awayScore}</Badge>;
+          }
+          if (exec.checkedIn) {
+            return <Badge variant="info">已检录锁定</Badge>;
+          }
+          if (warn) {
+            return <Badge variant="warning">{warn}</Badge>;
+          }
+          return <Badge variant={statusText[m.status].variant}>{statusText[m.status].label}</Badge>;
+        })()}
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={isMatchLockedForSchedule(m.id)}
+          onClick={() => openScheduleModal(m)}
+        >
           <SlidersHorizontal className="h-3 w-3" />
-          {m.date ? "调场" : "排期"}
+          {isMatchLockedForSchedule(m.id) ? "已锁定" : m.date ? "调场" : "排期"}
         </Button>
       </div>
     );
@@ -518,6 +537,23 @@ export function SchedulePage() {
       <Card className="surface">
         <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex items-center gap-1.5 rounded-lg border bg-muted/40 px-2.5 py-1">
+              <Filter className="h-3.5 w-3.5 shrink-0 text-primary" />
+              <span className="text-[11.5px] font-medium text-muted-foreground">筛选</span>
+              <Select
+                value={disciplineFilter}
+                onChange={(e) => setDisciplineFilter(e.target.value)}
+                className="h-7 w-[148px] border-0 bg-transparent px-1 text-[12px] font-medium shadow-none focus-visible:ring-0"
+              >
+                <option value="all">全部设项</option>
+                {disciplines.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+
             <Tabs
               value={view}
               onValueChange={(v) => {
@@ -538,19 +574,6 @@ export function SchedulePage() {
                 </TabsTrigger>
               </TabsList>
             </Tabs>
-
-            <Select
-              value={disciplineFilter}
-              onChange={(e) => setDisciplineFilter(e.target.value)}
-              className="w-[155px]"
-            >
-              <option value="all">全部设项</option>
-              {disciplines.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </Select>
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -661,15 +684,25 @@ export function SchedulePage() {
                               <MapPin className="h-3 w-3 text-primary" />
                               {v.name} · {v.supportedFormats.join("/")}
                             </span>
-                            {warn ? (
-                              <Badge variant="warning">{warn}</Badge>
-                            ) : m ? (
-                              <Badge variant={statusText[m.status].variant}>{statusText[m.status].label}</Badge>
-                            ) : v.status !== "可用" ? (
-                              <Badge variant="muted">已停用</Badge>
-                            ) : (
-                              <span className="text-[10.5px] text-muted-foreground/70">空闲</span>
-                            )}
+                            {(() => {
+                              const exec = m ? getMatchExecution(m.id) : undefined;
+                              if (m && exec?.state === "FINISHED") {
+                                return <Badge variant="success">已完赛 {exec.homeScore}:{exec.awayScore}</Badge>;
+                              }
+                              if (m && exec?.checkedIn) {
+                                return <Badge variant="info">已检录锁定</Badge>;
+                              }
+                              if (warn) {
+                                return <Badge variant="warning">{warn}</Badge>;
+                              }
+                              if (m) {
+                                return <Badge variant={statusText[m.status].variant}>{statusText[m.status].label}</Badge>;
+                              }
+                              if (v.status !== "可用") {
+                                return <Badge variant="muted">已停用</Badge>;
+                              }
+                              return <span className="text-[10.5px] text-muted-foreground/70">空闲</span>;
+                            })()}
                           </div>
 
                           {m ? (
@@ -692,10 +725,11 @@ export function SchedulePage() {
                                   size="sm"
                                   variant="ghost"
                                   className="h-6 px-2 text-[11px]"
+                                  disabled={isMatchLockedForSchedule(m.id)}
                                   onClick={() => openScheduleModal(m)}
                                 >
                                   <SlidersHorizontal className="h-3 w-3" />
-                                  调场
+                                  {isMatchLockedForSchedule(m.id) ? "已锁定" : "调场"}
                                 </Button>
                               </div>
                             </div>
@@ -762,13 +796,26 @@ export function SchedulePage() {
                                 <span className="mx-1.5 text-muted-foreground">vs</span>
                                 <strong className="font-medium">{m.away}</strong>
                               </span>
-                              {warn ? (
-                                <Badge variant="warning">{warn}</Badge>
-                              ) : (
-                                <span className="text-[11px] text-muted-foreground">{m.round}</span>
-                              )}
-                              <Button size="sm" variant="ghost" onClick={() => openScheduleModal(m)}>
-                                {m.date ? "调场" : "排期"}
+                              {(() => {
+                                const exec = getMatchExecution(m.id);
+                                if (exec.state === "FINISHED") {
+                                  return <Badge variant="success">已完赛 {exec.homeScore}:{exec.awayScore}</Badge>;
+                                }
+                                if (exec.checkedIn) {
+                                  return <Badge variant="info">已检录锁定</Badge>;
+                                }
+                                if (warn) {
+                                  return <Badge variant="warning">{warn}</Badge>;
+                                }
+                                return <span className="text-[11px] text-muted-foreground">{m.round}</span>;
+                              })()}
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={isMatchLockedForSchedule(m.id)}
+                                onClick={() => openScheduleModal(m)}
+                              >
+                                {isMatchLockedForSchedule(m.id) ? "已锁定" : m.date ? "调场" : "排期"}
                               </Button>
                             </div>
                           );

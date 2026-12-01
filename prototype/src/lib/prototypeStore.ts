@@ -16,6 +16,228 @@ export interface RosterLogItem {
   text: string;
 }
 
+export type MatchEventType =
+  | "goal"
+  | "shot_miss"
+  | "own_goal"
+  | "free_kick_goal"
+  | "free_kick_miss"
+  | "corner_goal"
+  | "corner_miss"
+  | "penalty_goal"
+  | "penalty_miss"
+  | "foul"
+  | "yellow"
+  | "red";
+
+export type JerseyColorKey =
+  | "red"
+  | "blue"
+  | "yellow"
+  | "green"
+  | "orange"
+  | "white"
+  | "black"
+  | "purple";
+
+export interface JerseyColorMeta {
+  key: JerseyColorKey;
+  label: string;
+  hex: string;
+  textHex: string;
+  borderHex: string;
+  softBg: string;
+}
+
+export const JERSEY_COLORS: JerseyColorMeta[] = [
+  {
+    key: "red",
+    label: "红色",
+    hex: "#DC2626",
+    textHex: "#FFFFFF",
+    borderHex: "#DC2626",
+    softBg: "rgba(220, 38, 38, 0.10)",
+  },
+  {
+    key: "blue",
+    label: "蓝色",
+    hex: "#2563EB",
+    textHex: "#FFFFFF",
+    borderHex: "#2563EB",
+    softBg: "rgba(37, 99, 235, 0.10)",
+  },
+  {
+    key: "yellow",
+    label: "黄色",
+    hex: "#EAB308",
+    textHex: "#1F2937",
+    borderHex: "#CA8A04",
+    softBg: "rgba(234, 179, 8, 0.14)",
+  },
+  {
+    key: "green",
+    label: "绿色",
+    hex: "#16A34A",
+    textHex: "#FFFFFF",
+    borderHex: "#16A34A",
+    softBg: "rgba(22, 163, 74, 0.10)",
+  },
+  {
+    key: "orange",
+    label: "橙色",
+    hex: "#EA580C",
+    textHex: "#FFFFFF",
+    borderHex: "#EA580C",
+    softBg: "rgba(234, 88, 12, 0.10)",
+  },
+  {
+    key: "white",
+    label: "白色",
+    hex: "#F8FAFC",
+    textHex: "#0F172A",
+    borderHex: "#94A3B8",
+    softBg: "rgba(148, 163, 184, 0.14)",
+  },
+  {
+    key: "black",
+    label: "黑色",
+    hex: "#1E293B",
+    textHex: "#FFFFFF",
+    borderHex: "#475569",
+    softBg: "rgba(30, 41, 59, 0.12)",
+  },
+  {
+    key: "purple",
+    label: "紫色",
+    hex: "#9333EA",
+    textHex: "#FFFFFF",
+    borderHex: "#9333EA",
+    softBg: "rgba(147, 51, 234, 0.10)",
+  },
+];
+
+export function getJerseyColor(key?: JerseyColorKey, fallback: JerseyColorKey = "red"): JerseyColorMeta {
+  return JERSEY_COLORS.find((c) => c.key === key) ?? JERSEY_COLORS.find((c) => c.key === fallback)!;
+}
+
+export interface MatchEventItem {
+  id: string;
+  /** 场节（如 上半场 / 下半场 / 加时 / 第1节） */
+  period: string;
+  /** 选填分钟，允许后期补填 */
+  minute?: number;
+  /** 选填秒（0~59），允许后期补填 */
+  second?: number;
+  team: "home" | "away";
+  /** 选填球员，球队级事件可免选人先归属球队 */
+  player?: string;
+  type: MatchEventType;
+  /** 补充备注（如 两黄变一红） */
+  note?: string;
+}
+
+export function formatEventTime(ev: Pick<MatchEventItem, "minute" | "second">): string | undefined {
+  if (ev.minute === undefined && ev.second === undefined) return undefined;
+  const m = Math.max(0, ev.minute ?? 0);
+  const s = Math.min(59, Math.max(0, ev.second ?? 0));
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+export function eventTotalSeconds(ev: Pick<MatchEventItem, "minute" | "second">): number | undefined {
+  if (ev.minute === undefined && ev.second === undefined) return undefined;
+  return (ev.minute ?? 0) * 60 + (ev.second ?? 0);
+}
+
+export function isPersonalGoalEvent(ev: MatchEventItem): boolean {
+  return (
+    ev.type === "goal" ||
+    ev.type === "free_kick_goal" ||
+    ev.type === "corner_goal" ||
+    ev.type === "penalty_goal"
+  );
+}
+
+export function getEventScoreDelta(ev: MatchEventItem): { home: number; away: number } {
+  if (isPersonalGoalEvent(ev)) {
+    return ev.team === "home" ? { home: 1, away: 0 } : { home: 0, away: 1 };
+  }
+  if (ev.type === "own_goal") {
+    return ev.team === "home" ? { home: 0, away: 1 } : { home: 1, away: 0 };
+  }
+  return { home: 0, away: 0 };
+}
+
+export function computeScoresFromEvents(events: MatchEventItem[]): { home: number; away: number } {
+  return events.reduce(
+    (acc, ev) => {
+      const d = getEventScoreDelta(ev);
+      return { home: acc.home + d.home, away: acc.away + d.away };
+    },
+    { home: 0, away: 0 }
+  );
+}
+
+export function formatMatchEventLabel(ev: MatchEventItem): string {
+  switch (ev.type) {
+    case "goal":
+      return "进球";
+    case "shot_miss":
+      return "射门未进";
+    case "own_goal":
+      return "乌龙球";
+    case "free_kick_goal":
+      return "任意球进";
+    case "free_kick_miss":
+      return "任意球未进";
+    case "corner_goal":
+      return "角球进";
+    case "corner_miss":
+      return "角球未进";
+    case "penalty_goal":
+      return "点球进";
+    case "penalty_miss":
+      return "点球未进";
+    case "foul":
+      return "犯规";
+    case "yellow":
+      return "黄牌";
+    case "red":
+      return "红牌";
+  }
+}
+
+export function getMatchPeriodOptions(periods: number, hasExtraTime = false): string[] {
+  const count = Math.max(1, periods || 2);
+  const base =
+    count === 2
+      ? ["上半场", "下半场"]
+      : Array.from({ length: count }, (_, idx) => `第${idx + 1}节`);
+  return hasExtraTime ? [...base, "加时"] : base;
+}
+
+export interface MatchExecutionRecord {
+  state: "NOT_STARTED" | "FINISHED";
+  checkedIn: boolean;
+  resultType: "normal" | "forfeit";
+  /** 弃权方（仅 resultType === "forfeit" 时有意义） */
+  forfeitSide?: "home" | "away";
+  /** 主客队球衣/分队背心颜色（默认主红客蓝） */
+  homeJersey?: JerseyColorKey;
+  awayJersey?: JerseyColorKey;
+  homeScore?: number;
+  awayScore?: number;
+  /** 淘汰赛点球大战比分（常规时间打平时使用） */
+  penaltyHome?: number;
+  penaltyAway?: number;
+  /** 全场 MVP（来自双方真实花名册） */
+  mvp?: string;
+  events: MatchEventItem[];
+  submittedBy?: string;
+  submittedAt?: string;
+  sheetImageNote?: string;
+  logs: { time: string; who: string; text: string }[];
+}
+
 export interface HandbookExportRecord {
   id: string;
   fileName: string;
@@ -169,6 +391,8 @@ interface PrototypeState {
   venues: VenueItem[];
   timeSlots: TimeSlotItem[];
   blackouts: BlackoutItem[];
+  matchRecords: Record<string, MatchExecutionRecord>;
+  closedDisciplineIds: string[];
 }
 
 const defaultLogs: RosterLogItem[] = [
@@ -211,6 +435,16 @@ const initialRigorousBlackouts: BlackoutItem[] = [
   { id: "b1", startDate: "2026-12-05", endDate: "2026-12-05", reason: "校级教研活动" },
 ];
 
+function seedPlayer(disciplineId: string, shortName: string, number: number): string {
+  const entry = initialEntries.find(
+    (e) => e.disciplineId === disciplineId && e.shortName === shortName
+  );
+  if (!entry) return `${number}号`;
+  const roster = rosterOf(entry).filter((s) => s.status !== "已驳回");
+  const student = roster.find((s) => s.number === number) ?? roster[roster.length - 1];
+  return student ? `${student.number}号 ${student.name}` : `${number}号`;
+}
+
 let state: PrototypeState = {
   disciplines: initialDisciplines.map((d) => ({
     ...d,
@@ -237,6 +471,94 @@ let state: PrototypeState = {
   venues: initialRigorousVenues,
   timeSlots: initialRigorousSlots,
   blackouts: initialRigorousBlackouts,
+  matchRecords: {
+    m13: {
+      state: "FINISHED",
+      checkedIn: true,
+      resultType: "normal",
+      homeJersey: "red",
+      awayJersey: "blue",
+      homeScore: 3,
+      awayScore: 1,
+      events: [
+        { id: "ev-13-1", period: "上半场", minute: 6, team: "home", player: seedPlayer("d1", "三1", 7), type: "goal" },
+        { id: "ev-13-1b", period: "上半场", minute: 8, team: "away", player: seedPlayer("d1", "三2", 9), type: "shot_miss" },
+        { id: "ev-13-2", period: "上半场", minute: 11, team: "away", player: seedPlayer("d1", "三2", 9), type: "goal" },
+        { id: "ev-13-2b", period: "上半场", team: "home", type: "corner_miss" },
+        { id: "ev-13-3", period: "下半场", minute: 15, team: "home", player: seedPlayer("d1", "三1", 4), type: "goal" },
+        { id: "ev-13-3b", period: "下半场", minute: 17, team: "away", player: seedPlayer("d1", "三2", 4), type: "foul" },
+        { id: "ev-13-4", period: "下半场", minute: 20, team: "home", player: seedPlayer("d1", "三1", 7), type: "free_kick_goal" },
+        { id: "ev-13-5", period: "下半场", minute: 22, team: "away", player: seedPlayer("d1", "三2", 4), type: "yellow" },
+      ],
+      submittedBy: "张裁判",
+      submittedAt: "11-27 12:05",
+      sheetImageNote: "记录单原图已归档（扫码识别核对通过）",
+      logs: [
+        { time: "11-27 12:05", who: "张裁判", text: "扫码提交赛果 3 : 1，比赛转为已完赛" },
+        { time: "11-27 11:12", who: "张裁判", text: "完成双方赛前检录并锁定本场阵容" },
+      ],
+    },
+    m14: {
+      state: "FINISHED",
+      checkedIn: true,
+      resultType: "normal",
+      homeJersey: "red",
+      awayJersey: "blue",
+      homeScore: 2,
+      awayScore: 0,
+      events: [
+        { id: "ev-14-1", period: "上半场", minute: 8, team: "home", player: seedPlayer("d1", "三3", 5), type: "goal" },
+        { id: "ev-14-2", period: "下半场", minute: 18, team: "home", player: seedPlayer("d1", "三3", 8), type: "goal" },
+      ],
+      submittedBy: "李裁判",
+      submittedAt: "11-27 12:02",
+      sheetImageNote: "记录单原图已归档",
+      logs: [
+        { time: "11-27 12:02", who: "李裁判", text: "提交赛果 2 : 0，比赛转为已完赛" },
+      ],
+    },
+    m15: {
+      state: "FINISHED",
+      checkedIn: true,
+      resultType: "normal",
+      homeJersey: "red",
+      awayJersey: "blue",
+      homeScore: 1,
+      awayScore: 1,
+      events: [
+        { id: "ev-15-1", period: "上半场", minute: 9, team: "home", player: seedPlayer("d1", "三1", 7), type: "goal" },
+        { id: "ev-15-2", period: "下半场", minute: 17, team: "away", player: seedPlayer("d1", "三3", 5), type: "goal" },
+        { id: "ev-15-3", period: "下半场", minute: 21, team: "away", player: seedPlayer("d1", "三3", 2), type: "yellow" },
+      ],
+      submittedBy: "王老师（管理员）",
+      submittedAt: "11-27 17:30",
+      sheetImageNote: "记录单原图已归档",
+      logs: [
+        { time: "11-27 17:30", who: "王老师（管理员）", text: "代录赛果 1 : 1，比赛转为已完赛" },
+      ],
+    },
+    m1: {
+      state: "FINISHED",
+      checkedIn: true,
+      resultType: "normal",
+      homeJersey: "red",
+      awayJersey: "blue",
+      homeScore: 2,
+      awayScore: 1,
+      events: [
+        { id: "ev-1-1", period: "上半场", minute: 5, team: "home", player: seedPlayer("d2", "四7", 8), type: "goal" },
+        { id: "ev-1-2", period: "下半场", minute: 12, team: "away", player: seedPlayer("d2", "四8", 6), type: "goal" },
+        { id: "ev-1-3", period: "下半场", minute: 23, team: "home", player: seedPlayer("d2", "四7", 8), type: "goal" },
+      ],
+      submittedBy: "张裁判",
+      submittedAt: "11-24 12:01",
+      sheetImageNote: "记录单原图已归档",
+      logs: [
+        { time: "11-24 12:01", who: "张裁判", text: "提交资格赛赛果 2 : 1，四7 晋级 8 强" },
+      ],
+    },
+  },
+  closedDisciplineIds: [],
 };
 
 const listeners = new Set<() => void>();
@@ -606,10 +928,46 @@ export function batchUpdateMatchSchedules(
   emit();
 }
 
+export function isPlaceholderTeamName(name: string): boolean {
+  return (
+    name.includes("胜") ||
+    name.includes("负") ||
+    name === "轮空" ||
+    name.includes("签位") ||
+    name.includes("组第") ||
+    name.includes("积分第")
+  );
+}
+
+export function isMatchExecutable(m: MatchItem): boolean {
+  return m.status !== "locked" && !isPlaceholderTeamName(m.home) && !isPlaceholderTeamName(m.away);
+}
+
+export function isMatchLockedForSchedule(matchId: string): boolean {
+  const rec = getMatchExecution(matchId);
+  return rec.state === "FINISHED" || rec.checkedIn;
+}
+
+export function getMatchWinnerLoser(
+  m: MatchItem,
+  rec: MatchExecutionRecord
+): { winner?: string; loser?: string } {
+  if (rec.state !== "FINISHED") return {};
+  const hs = rec.homeScore ?? 0;
+  const as = rec.awayScore ?? 0;
+  if (hs > as) return { winner: m.home, loser: m.away };
+  if (as > hs) return { winner: m.away, loser: m.home };
+  const ph = rec.penaltyHome ?? 0;
+  const pa = rec.penaltyAway ?? 0;
+  if (ph > pa) return { winner: m.home, loser: m.away };
+  if (pa > ph) return { winner: m.away, loser: m.home };
+  return {};
+}
+
 export function getMergedMatches(): MatchItem[] {
-  return initialMatches.map((m) => {
+  let list: MatchItem[] = initialMatches.map((m) => {
     const override = state.matchSchedules[m.id];
-    if (!override) return m;
+    if (!override) return { ...m };
     return {
       ...m,
       date: override.date,
@@ -617,6 +975,81 @@ export function getMergedMatches(): MatchItem[] {
       venue: override.venue,
     };
   });
+
+  // 多轮自动解析上游完赛结果到下游占位（场N胜者 / 场N负者 及分组全组完赛后的 X组第K）
+  for (let pass = 0; pass < 3; pass += 1) {
+    const resolveMap = new Map<string, string>();
+    // 1. 单场胜/负者占位解析
+    list.forEach((m) => {
+      const rec = state.matchRecords[m.id];
+      if (!rec || rec.state !== "FINISHED") return;
+      const { winner, loser } = getMatchWinnerLoser(m, rec);
+      if (winner) resolveMap.set(`${m.disciplineId}|场${m.code}胜者`, winner);
+      if (loser) resolveMap.set(`${m.disciplineId}|场${m.code}负者`, loser);
+    });
+
+    // 2. 小组赛全组完赛后解析「A组第1」「B组第2」等占位
+    const groupsByDisc = new Map<string, MatchItem[]>();
+    list.forEach((m) => {
+      if (!m.group) return;
+      const key = `${m.disciplineId}|${m.group}`;
+      const arr = groupsByDisc.get(key) ?? [];
+      arr.push(m);
+      groupsByDisc.set(key, arr);
+    });
+    groupsByDisc.forEach((gMatches, key) => {
+      const [discId, groupLabel] = key.split("|");
+      const allDone = gMatches.every((gm) => state.matchRecords[gm.id]?.state === "FINISHED");
+      if (!allDone) return;
+      const disc = state.disciplines.find((d) => d.id === discId);
+      const ptsRule = disc?.rules.pointsRule ?? { win: 3, draw: 1, loss: 0 };
+      const table = new Map<string, { team: string; pts: number; gd: number; gf: number }>();
+      gMatches.forEach((gm) => {
+        if (!table.has(gm.home)) table.set(gm.home, { team: gm.home, pts: 0, gd: 0, gf: 0 });
+        if (!table.has(gm.away)) table.set(gm.away, { team: gm.away, pts: 0, gd: 0, gf: 0 });
+        const rec = state.matchRecords[gm.id];
+        const hs = rec?.homeScore ?? 0;
+        const as = rec?.awayScore ?? 0;
+        const h = table.get(gm.home)!;
+        const a = table.get(gm.away)!;
+        h.gf += hs;
+        h.gd += hs - as;
+        a.gf += as;
+        a.gd += as - hs;
+        if (hs > as) {
+          h.pts += ptsRule.win;
+          a.pts += ptsRule.loss;
+        } else if (hs < as) {
+          a.pts += ptsRule.win;
+          h.pts += ptsRule.loss;
+        } else {
+          h.pts += ptsRule.draw;
+          a.pts += ptsRule.draw;
+        }
+      });
+      const ranked = Array.from(table.values()).sort((x, y) => y.pts - x.pts || y.gd - x.gd || y.gf - x.gf);
+      const compactGroup = groupLabel.replace(/\s+/g, "");
+      ranked.forEach((row, idx) => {
+        resolveMap.set(`${discId}|${compactGroup}第${idx + 1}`, row.team);
+      });
+    });
+
+    if (resolveMap.size === 0) break;
+    list = list.map((m) => {
+      const nextHome = resolveMap.get(`${m.disciplineId}|${m.home}`) ?? m.home;
+      const nextAway = resolveMap.get(`${m.disciplineId}|${m.away}`) ?? m.away;
+      if (nextHome === m.home && nextAway === m.away) return m;
+      const resolved = !isPlaceholderTeamName(nextHome) && !isPlaceholderTeamName(nextAway);
+      return {
+        ...m,
+        home: nextHome,
+        away: nextAway,
+        status: m.status === "locked" ? "locked" : resolved ? "scheduled" : "placeholder",
+      };
+    });
+  }
+
+  return list;
 }
 
 export function addHandbookExport(record: HandbookExportRecord) {
@@ -686,6 +1119,144 @@ export function removeBlackout(id: string) {
     blackouts: state.blackouts.filter((b) => b.id !== id),
   };
   emit();
+}
+
+const DEFAULT_MATCH_EXECUTION: MatchExecutionRecord = {
+  state: "NOT_STARTED",
+  checkedIn: false,
+  resultType: "normal",
+  homeJersey: "red",
+  awayJersey: "blue",
+  events: [],
+  logs: [],
+};
+
+export function getMatchExecution(matchId: string): MatchExecutionRecord {
+  return state.matchRecords[matchId] ?? DEFAULT_MATCH_EXECUTION;
+}
+
+export function updateMatchJerseys(
+  matchId: string,
+  homeJersey: JerseyColorKey,
+  awayJersey: JerseyColorKey
+) {
+  const prev = getMatchExecution(matchId);
+  state = {
+    ...state,
+    matchRecords: {
+      ...state.matchRecords,
+      [matchId]: {
+        ...prev,
+        homeJersey,
+        awayJersey,
+      },
+    },
+  };
+  emit();
+}
+
+export function toggleMatchCheckIn(matchId: string, checkedIn: boolean) {
+  const prev = getMatchExecution(matchId);
+  const time = nowLabel();
+  state = {
+    ...state,
+    matchRecords: {
+      ...state.matchRecords,
+      [matchId]: {
+        ...prev,
+        checkedIn,
+        logs: [
+          {
+            time,
+            who: "王老师（管理员）",
+            text: checkedIn ? "完成赛前检录并锁定本场阵容" : "取消检录锁定状态",
+          },
+          ...prev.logs,
+        ],
+      },
+    },
+  };
+  emit();
+}
+
+export function submitMatchResult(
+  matchId: string,
+  payload: {
+    resultType: "normal" | "forfeit";
+    forfeitSide?: "home" | "away";
+    homeJersey?: JerseyColorKey;
+    awayJersey?: JerseyColorKey;
+    homeScore: number;
+    awayScore: number;
+    penaltyHome?: number;
+    penaltyAway?: number;
+    mvp?: string;
+    events: MatchEventItem[];
+    sheetImageNote?: string;
+    reason?: string;
+  }
+) {
+  const prev = getMatchExecution(matchId);
+  const time = nowLabel();
+  const wasFinished = prev.state === "FINISHED";
+  const penText =
+    payload.penaltyHome !== undefined && payload.penaltyAway !== undefined
+      ? `（点球 ${payload.penaltyHome} : ${payload.penaltyAway}）`
+      : "";
+  const scoreText = `${payload.homeScore} : ${payload.awayScore}${penText}`;
+  const typeTag =
+    payload.resultType === "forfeit"
+      ? `（弃权判负 · ${payload.forfeitSide === "home" ? "主队弃权" : "客队弃权"}）`
+      : "";
+  const logText = wasFinished
+    ? `更正赛果为 ${scoreText}${typeTag}（原 ${prev.homeScore ?? 0} : ${prev.awayScore ?? 0}）${
+        payload.reason ? `，原因：${payload.reason}` : ""
+      }`
+    : `确认提交赛果 ${scoreText}${typeTag}，比赛转为已完赛`;
+
+  state = {
+    ...state,
+    matchRecords: {
+      ...state.matchRecords,
+      [matchId]: {
+        ...prev,
+        state: "FINISHED",
+        resultType: payload.resultType,
+        forfeitSide: payload.resultType === "forfeit" ? payload.forfeitSide : undefined,
+        homeJersey: payload.homeJersey ?? prev.homeJersey ?? "red",
+        awayJersey: payload.awayJersey ?? prev.awayJersey ?? "blue",
+        homeScore: payload.homeScore,
+        awayScore: payload.awayScore,
+        penaltyHome: payload.penaltyHome,
+        penaltyAway: payload.penaltyAway,
+        mvp: payload.mvp,
+        events: payload.resultType === "forfeit" ? [] : payload.events,
+        submittedBy: "王老师（管理员）",
+        submittedAt: time,
+        sheetImageNote: payload.sheetImageNote ?? prev.sheetImageNote ?? "记录单原图已归档",
+        logs: [{ time, who: "王老师（管理员）", text: logText }, ...prev.logs],
+      },
+    },
+  };
+  emit();
+}
+
+export function closeDisciplineAwards(disciplineId: string): { ok: boolean; unfinishedCount: number } {
+  const dMatches = getMergedMatches().filter(
+    (m) => m.disciplineId === disciplineId && m.status !== "locked"
+  );
+  const unfinishedCount = dMatches.filter((m) => getMatchExecution(m.id).state !== "FINISHED").length;
+  if (unfinishedCount > 0) {
+    return { ok: false, unfinishedCount };
+  }
+  if (!state.closedDisciplineIds.includes(disciplineId)) {
+    state = {
+      ...state,
+      closedDisciplineIds: [...state.closedDisciplineIds, disciplineId],
+    };
+    emit();
+  }
+  return { ok: true, unfinishedCount: 0 };
 }
 
 export function usePrototypeState() {

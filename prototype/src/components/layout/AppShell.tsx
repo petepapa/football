@@ -1,9 +1,12 @@
 import * as React from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
+  Award,
+  BarChart3,
   Bell,
   BookOpen,
   CalendarRange,
+  ClipboardCheck,
   ClipboardList,
   LayoutDashboard,
   ListChecks,
@@ -14,7 +17,6 @@ import {
   Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { competition } from "@/lib/data";
 
@@ -28,11 +30,14 @@ export type PageId =
   | "bracket"
   | "resources"
   | "schedule"
+  | "matches"
   | "registration"
+  | "stats"
+  | "awards"
   | "handbook";
 
 export const pageMeta: Record<PageId, { title: string; subtitle: string; path: string }> = {
-  dashboard: { title: "工作台", subtitle: "赛前总览与待办", path: "/dashboard" },
+  dashboard: { title: "工作台", subtitle: "客观待办、快捷入口与各设项独立进度", path: "/dashboard" },
   season: { title: "赛事资料", subtitle: "赛季基本信息与封面", path: "/season" },
   competitions: { title: "比赛设项", subtitle: "赛事容器与设项列表", path: "/competitions" },
   discipline: { title: "设项配置", subtitle: "年级、性别、人制与竞赛规则", path: "/discipline" },
@@ -40,9 +45,12 @@ export const pageMeta: Record<PageId, { title: string; subtitle: string; path: s
   stages: { title: "阶段与编排", subtitle: "建阶段生成比赛骨架，再抽签落位或确认对阵", path: "/stages" },
   bracket: { title: "对阵图", subtitle: "按轮次层级查看对阵、签位与赛程时间", path: "/bracket" },
   resources: { title: "场地与时段", subtitle: "统一设置可用场地、开放时段、常规比赛日与特殊禁赛日（赛季共享）", path: "/resources" },
-  schedule: { title: "赛程排期", subtitle: "一键自动排期、单场调场与按日批量顺延", path: "/schedule" },
-  registration: { title: "报名管理", subtitle: "三种录入方式、领队分发催报与设项报名截止", path: "/registration" },
-  handbook: { title: "秩序册", subtitle: "开赛前最终产物 · 设项 / 赛季两级导出", path: "/handbook" },
+  schedule: { title: "赛程排期", subtitle: "一键自动排期、单场调场与按日批量顺延（与赛果录入解耦）", path: "/schedule" },
+  matches: { title: "赛果录入", subtitle: "按比赛日与状态查看全部场次，点击进入单场检录、录分与更正", path: "/matches" },
+  registration: { title: "报名管理", subtitle: "Excel 导入、逐个添加、审核与设项报名截止", path: "/registration" },
+  stats: { title: "数据统计", subtitle: "赛中实时查看分组积分榜、淘汰赛进程、射手榜、红黄牌停赛预警与 MVP 榜", path: "/stats" },
+  awards: { title: "表彰发布", subtitle: "逐设项完赛校验、确认冠亚季军与个人奖项、发布表彰并导出奖状与总结报告", path: "/awards" },
+  handbook: { title: "秩序册", subtitle: "设项 / 赛季两级导出 · 资料不全不阻断", path: "/handbook" },
 };
 
 const navGroups: { label: string; items: { id: PageId; label: string; icon: React.ElementType }[] }[] = [
@@ -73,8 +81,18 @@ const navGroups: { label: string; items: { id: PageId; label: string; icon: Reac
     items: [{ id: "registration", label: "报名管理", icon: ClipboardList }],
   },
   {
-    label: "赛前产物",
-    items: [{ id: "handbook", label: "秩序册", icon: BookOpen }],
+    label: "比赛执行",
+    items: [
+      { id: "matches", label: "赛果录入", icon: ClipboardCheck },
+      { id: "stats", label: "数据统计", icon: BarChart3 },
+    ],
+  },
+  {
+    label: "表彰与产物",
+    items: [
+      { id: "awards", label: "表彰发布", icon: Award },
+      { id: "handbook", label: "秩序册", icon: BookOpen },
+    ],
   },
 ];
 
@@ -92,6 +110,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     .sort((a, b) => pageMeta[b.id].path.length - pageMeta[a.id].path.length)[0]?.id;
 
   const meta = pageMeta[(active ?? "dashboard") as PageId];
+  const hidePageHeader = /^\/matches\/[^/]+$/.test(pathname);
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -103,7 +122,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        <nav className="h-[calc(100vh-11rem)] min-w-0 overflow-y-auto px-3 pb-6 pt-3">
+        <nav className="no-scrollbar h-[calc(100vh-11rem)] min-w-0 overflow-y-auto px-3 pb-6 pt-3">
           {navGroups.map((group) => (
             <div key={group.label} className="mb-5">
               <div className="px-2 pb-2 text-[10.5px] font-semibold tracking-wider text-muted-foreground/70">
@@ -158,40 +177,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               </div>
               <div className="leading-tight">
-                <div className="whitespace-nowrap text-[13px] font-semibold">第四届「校长杯」班级足球联赛</div>
-                <div className="text-[10.5px] text-muted-foreground">2026 年秋季 · 三至六年级</div>
+                <div className="whitespace-nowrap text-[13px] font-semibold">
+                  {competition.name}
+                </div>
+                <div className="text-[10.5px] text-muted-foreground">
+                  2026 年秋季 · {competition.scope} · {competition.period}
+                </div>
               </div>
             </div>
-
-            <div className="h-7 w-px bg-border" />
-
-            <nav className="flex items-center gap-1">
-              {[
-                { label: "赛前", hint: "建项·编排·报名·出册", active: true },
-                { label: "赛中", hint: "检录·记录·认证", active: false },
-                { label: "赛事结束", hint: "表彰与总结", active: false },
-              ].map((stage) => (
-                <button
-                  key={stage.label}
-                  type="button"
-                  disabled={!stage.active}
-                  title={stage.active ? undefined : "下一批原型提供"}
-                  className={cn(
-                    "rounded-md px-2.5 py-1 text-left transition-colors",
-                    stage.active ? "bg-primary/10 text-primary" : "text-muted-foreground/50"
-                  )}
-                >
-                  <span className="block text-[12px] font-medium leading-tight">{stage.label}</span>
-                  <span className="block text-[9.5px] leading-tight opacity-75">{stage.hint}</span>
-                </button>
-              ))}
-            </nav>
           </div>
 
           <div className="flex items-center gap-2">
-            <Badge variant="success" className="h-6 px-2 text-[10.5px]">
-              {competition.status}
-            </Badge>
             <Button size="sm" variant="ghost" aria-label="通知">
               <Bell className="h-4 w-4 text-muted-foreground" />
             </Button>
@@ -201,10 +197,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <main className="mx-auto w-full min-w-0 max-w-[1280px] overflow-x-hidden px-8 py-7">
-          <div className="mb-5">
-            <h1 className="text-[18px] font-semibold leading-tight tracking-tight">{meta.title}</h1>
-            <p className="mt-1 text-[12px] text-muted-foreground">{meta.subtitle}</p>
-          </div>
+          {!hidePageHeader && (
+            <div className="mb-5">
+              <h1 className="text-[18px] font-semibold leading-tight tracking-tight">{meta.title}</h1>
+              <p className="mt-1 text-[12px] text-muted-foreground">{meta.subtitle}</p>
+            </div>
+          )}
           {children}
         </main>
       </div>
