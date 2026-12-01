@@ -21,11 +21,9 @@ export type MatchEventType =
   | "shot_miss"
   | "own_goal"
   | "free_kick_goal"
-  | "free_kick_miss"
-  | "corner_goal"
-  | "corner_miss"
   | "penalty_goal"
   | "penalty_miss"
+  | "corner"
   | "foul"
   | "yellow"
   | "red";
@@ -152,7 +150,6 @@ export function isPersonalGoalEvent(ev: MatchEventItem): boolean {
   return (
     ev.type === "goal" ||
     ev.type === "free_kick_goal" ||
-    ev.type === "corner_goal" ||
     ev.type === "penalty_goal"
   );
 }
@@ -187,16 +184,12 @@ export function formatMatchEventLabel(ev: MatchEventItem): string {
       return "乌龙球";
     case "free_kick_goal":
       return "任意球进";
-    case "free_kick_miss":
-      return "任意球未进";
-    case "corner_goal":
-      return "角球进";
-    case "corner_miss":
-      return "角球未进";
     case "penalty_goal":
       return "点球进";
     case "penalty_miss":
       return "点球未进";
+    case "corner":
+      return "角球";
     case "foul":
       return "犯规";
     case "yellow":
@@ -484,7 +477,7 @@ let state: PrototypeState = {
         { id: "ev-13-1", period: "上半场", minute: 6, team: "home", player: seedPlayer("d1", "三1", 7), type: "goal" },
         { id: "ev-13-1b", period: "上半场", minute: 8, team: "away", player: seedPlayer("d1", "三2", 9), type: "shot_miss" },
         { id: "ev-13-2", period: "上半场", minute: 11, team: "away", player: seedPlayer("d1", "三2", 9), type: "goal" },
-        { id: "ev-13-2b", period: "上半场", team: "home", type: "corner_miss" },
+        { id: "ev-13-2b", period: "上半场", team: "home", type: "corner" },
         { id: "ev-13-3", period: "下半场", minute: 15, team: "home", player: seedPlayer("d1", "三1", 4), type: "goal" },
         { id: "ev-13-3b", period: "下半场", minute: 17, team: "away", player: seedPlayer("d1", "三2", 4), type: "foul" },
         { id: "ev-13-4", period: "下半场", minute: 20, team: "home", player: seedPlayer("d1", "三1", 7), type: "free_kick_goal" },

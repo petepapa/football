@@ -79,13 +79,11 @@ import { cn } from "@/lib/utils";
 const EVENT_TYPE_OPTIONS: { value: MatchEventType; label: string }[] = [
   { value: "goal", label: "进球" },
   { value: "shot_miss", label: "射门未进" },
-  { value: "own_goal", label: "乌龙球（对方+1）" },
   { value: "free_kick_goal", label: "任意球进" },
-  { value: "free_kick_miss", label: "任意球未进" },
-  { value: "corner_goal", label: "角球进" },
-  { value: "corner_miss", label: "角球未进" },
   { value: "penalty_goal", label: "点球进" },
   { value: "penalty_miss", label: "点球未进" },
+  { value: "own_goal", label: "乌龙球（对方+1）" },
+  { value: "corner", label: "角球" },
   { value: "foul", label: "犯规" },
   { value: "yellow", label: "黄牌" },
   { value: "red", label: "红牌" },
@@ -127,13 +125,8 @@ function EventIcon({
     );
   }
 
-  // 2. 所有进球（运动战 / 任意球进 / 角球进 / 点球进）统一使用足球图标
-  if (
-    type === "goal" ||
-    type === "free_kick_goal" ||
-    type === "corner_goal" ||
-    type === "penalty_goal"
-  ) {
+  // 2. 所有进球（运动战 / 任意球进 / 点球进）统一使用足球图标
+  if (type === "goal" || type === "free_kick_goal" || type === "penalty_goal") {
     return (
       <svg
         viewBox="0 0 24 24"
@@ -187,31 +180,14 @@ function EventIcon({
     );
   }
 
-  // 5. 任意球未进：弧线定位球偏出
-  if (type === "free_kick_miss") {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        className={cn("h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400", className)}
-        aria-label={title ?? "任意球未进"}
-      >
-        {title && <title>{title}</title>}
-        <circle cx="6.5" cy="17.5" r="2.3" fill="currentColor" />
-        <path d="M8.5 15.5C10.5 10 14 7 19 6.5" stroke="currentColor" strokeWidth="1.75" strokeDasharray="2.5 2" strokeLinecap="round" />
-        <path d="M16.5 4.5L19.5 6.5L17 9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    );
-  }
-
-  // 6. 角球未进：角旗图标
-  if (type === "corner_miss") {
+  // 5. 角球：角旗图标
+  if (type === "corner") {
     return (
       <svg
         viewBox="0 0 24 24"
         fill="none"
         className={cn("h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400", className)}
-        aria-label={title ?? "角球未进"}
+        aria-label={title ?? "角球"}
       >
         {title && <title>{title}</title>}
         <path d="M6 20V4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
@@ -501,7 +477,7 @@ export function MatchDetailPage() {
     const sampleEvents: MatchEventItem[] = [
       { id: `ocr-${Date.now()}-1`, period: p1, minute: 6, team: "home", player: `${h0}（置信度偏低，请核对）`, type: "goal" },
       { id: `ocr-${Date.now()}-2`, period: p1, minute: 11, team: "away", player: a0, type: "goal" },
-      { id: `ocr-${Date.now()}-3`, period: p2, team: "home", type: "corner_miss" },
+      { id: `ocr-${Date.now()}-3`, period: p2, team: "home", type: "corner" },
       { id: `ocr-${Date.now()}-4`, period: p2, minute: 19, team: "home", player: h1, type: "goal" },
     ];
     setResultType("normal");
@@ -717,34 +693,21 @@ export function MatchDetailPage() {
       .filter((g) => g.items.length > 0);
   }, [events, periodOptions]);
 
-  // 实时技术统计
+  // 实时技术统计（严格 FIFA 口径：7 项纯整数对比，射门仅计真攻门，不计角球与乌龙球）
   const liveStats = React.useMemo(() => {
     const calcSide = (side: "home" | "away") => {
       const sideEvs = events.filter((e) => e.team === side);
       const count = (t: MatchEventType) => sideEvs.filter((e) => e.type === t).length;
-      const goalsMade =
-        count("goal") + count("free_kick_goal") + count("corner_goal") + count("penalty_goal");
-      const shotsMiss =
-        count("shot_miss") + count("free_kick_miss") + count("corner_miss") + count("penalty_miss");
-      const fkGoal = count("free_kick_goal");
-      const fkTotal = fkGoal + count("free_kick_miss");
-      const ckGoal = count("corner_goal");
-      const ckTotal = ckGoal + count("corner_miss");
-      const pkGoal = count("penalty_goal");
-      const pkTotal = pkGoal + count("penalty_miss");
+      const goalsMade = count("goal") + count("free_kick_goal") + count("penalty_goal");
+      const shotsMiss = count("shot_miss") + count("penalty_miss");
+      const pkTotal = count("penalty_goal") + count("penalty_miss");
       return {
-        goalsMade,
         shotsTotal: goalsMade + shotsMiss,
-        fkGoal,
-        fkTotal,
-        ckGoal,
-        ckTotal,
-        pkGoal,
         pkTotal,
+        corner: count("corner"),
         foul: count("foul"),
         yellow: count("yellow"),
         red: count("red"),
-        ownGoal: count("own_goal"),
       };
     };
     return { home: calcSide("home"), away: calcSide("away") };
@@ -873,13 +836,13 @@ export function MatchDetailPage() {
                         title={isMvp ? "取消全场 MVP" : "设为全场 MVP"}
                         onClick={() => setMvp(isMvp ? "" : fullMvp)}
                         className={cn(
-                          "inline-flex h-7 w-7 items-center justify-center rounded-md border transition-colors",
+                          "inline-flex h-7 w-7 items-center justify-center rounded-full border transition-colors",
                           isMvp
-                            ? "border-amber-400 bg-amber-50 text-amber-600"
+                            ? "border-amber-500 bg-amber-400 text-white shadow-xs hover:bg-amber-500"
                             : "border-transparent text-muted-foreground hover:border-border hover:bg-muted"
                         )}
                       >
-                        <Star className={cn("h-3.5 w-3.5", isMvp && "fill-amber-500")} />
+                        <Star className={cn("h-3.5 w-3.5", isMvp && "fill-white text-white")} />
                       </button>
                       <button
                         type="button"
@@ -923,30 +886,18 @@ export function MatchDetailPage() {
     );
   };
 
-  const renderStatBarRow = (
-    label: string,
-    homeVal: number,
-    awayVal: number,
-    homeDisplay?: string,
-    awayDisplay?: string,
-    sublabel?: string
-  ) => {
+  const renderStatBarRow = (label: string, homeVal: number, awayVal: number) => {
     const total = homeVal + awayVal;
     const homePct = total === 0 ? 50 : Math.round((homeVal / total) * 100);
     return (
       <div className="grid gap-1.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-[16px] font-bold leading-none tabular-nums">
-            {homeDisplay ?? homeVal}
+          <span className="font-mono text-[15px] font-bold leading-none tabular-nums">
+            {homeVal}
           </span>
-          <div className="flex flex-col items-center text-center leading-tight">
-            <span className="text-[12px] font-medium text-foreground">{label}</span>
-            {sublabel && (
-              <span className="mt-0.5 text-[10px] text-muted-foreground">{sublabel}</span>
-            )}
-          </div>
-          <span className="font-mono text-[16px] font-bold leading-none tabular-nums">
-            {awayDisplay ?? awayVal}
+          <span className="text-[12px] font-medium text-foreground">{label}</span>
+          <span className="font-mono text-[15px] font-bold leading-none tabular-nums">
+            {awayVal}
           </span>
         </div>
         <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted">
@@ -1624,43 +1575,13 @@ export function MatchDetailPage() {
                 </div>
               </CardHeader>
               <CardContent className="grid gap-3.5 p-4">
-                {renderStatBarRow(
-                  "射门",
-                  liveStats.home.shotsTotal,
-                  liveStats.away.shotsTotal,
-                  `${liveStats.home.goalsMade}/${liveStats.home.shotsTotal}`,
-                  `${liveStats.away.goalsMade}/${liveStats.away.shotsTotal}`,
-                  "射进 / 总射门"
-                )}
-                {renderStatBarRow(
-                  "任意球",
-                  liveStats.home.fkTotal,
-                  liveStats.away.fkTotal,
-                  `${liveStats.home.fkGoal}/${liveStats.home.fkTotal}`,
-                  `${liveStats.away.fkGoal}/${liveStats.away.fkTotal}`,
-                  "破门 / 总数"
-                )}
-                {renderStatBarRow(
-                  "角球",
-                  liveStats.home.ckTotal,
-                  liveStats.away.ckTotal,
-                  `${liveStats.home.ckGoal}/${liveStats.home.ckTotal}`,
-                  `${liveStats.away.ckGoal}/${liveStats.away.ckTotal}`,
-                  "破门 / 总数"
-                )}
-                {renderStatBarRow(
-                  "点球",
-                  liveStats.home.pkTotal,
-                  liveStats.away.pkTotal,
-                  `${liveStats.home.pkGoal}/${liveStats.home.pkTotal}`,
-                  `${liveStats.away.pkGoal}/${liveStats.away.pkTotal}`,
-                  "罚进 / 总数"
-                )}
+                {renderStatBarRow("进球", parsedHome, parsedAway)}
+                {renderStatBarRow("射门", liveStats.home.shotsTotal, liveStats.away.shotsTotal)}
+                {renderStatBarRow("点球", liveStats.home.pkTotal, liveStats.away.pkTotal)}
+                {renderStatBarRow("角球", liveStats.home.corner, liveStats.away.corner)}
                 {renderStatBarRow("犯规", liveStats.home.foul, liveStats.away.foul)}
                 {renderStatBarRow("黄牌", liveStats.home.yellow, liveStats.away.yellow)}
                 {renderStatBarRow("红牌", liveStats.home.red, liveStats.away.red)}
-                {(liveStats.home.ownGoal > 0 || liveStats.away.ownGoal > 0) &&
-                  renderStatBarRow("乌龙球", liveStats.home.ownGoal, liveStats.away.ownGoal, undefined, undefined, "送分")}
               </CardContent>
             </Card>
           )}
@@ -1943,15 +1864,41 @@ export function MatchDetailPage() {
               </div>
             </div>
 
-            {/* 第 1 排：统一中性风格，避免“进球”像已选中状态 */}
+            {/* 射门与得分 */}
             <div className="grid gap-1.5">
-              <Label className="text-[11.5px] text-muted-foreground">点击直接录入事件</Label>
+              <Label className="text-[11.5px] text-muted-foreground">射门与得分</Label>
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
                     { type: "goal", label: "进球" },
                     { type: "shot_miss", label: "射门未进" },
+                    { type: "free_kick_goal", label: "任意球进" },
+                    { type: "penalty_goal", label: "点球进" },
+                    { type: "penalty_miss", label: "点球未进" },
                     { type: "own_goal", label: "乌龙球" },
+                  ] as const
+                ).map((item) => (
+                  <Button
+                    key={item.type}
+                    size="sm"
+                    variant="outline"
+                    className="h-9 justify-start gap-2 px-3 text-[12px] font-medium hover:bg-muted/60"
+                    onClick={() => recordModalEvent(item.type)}
+                  >
+                    <EventIcon type={item.type} />
+                    <span>{item.label}</span>
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            {/* 过程与纪律 */}
+            <div className="grid gap-1.5">
+              <Label className="text-[11.5px] text-muted-foreground">过程与纪律</Label>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {(
+                  [
+                    { type: "corner", label: "角球" },
                     { type: "foul", label: "犯规" },
                     { type: "yellow", label: "黄牌" },
                     { type: "red", label: "红牌" },
@@ -1969,41 +1916,6 @@ export function MatchDetailPage() {
                   </Button>
                 ))}
               </div>
-            </div>
-
-            {/* 第 2 排：定位球（名称放上方，下方提供更大尺寸的未进 / 进按钮） */}
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {(
-                [
-                  { label: "任意球", miss: "free_kick_miss", goal: "free_kick_goal" },
-                  { label: "角球", miss: "corner_miss", goal: "corner_goal" },
-                  { label: "点球", miss: "penalty_miss", goal: "penalty_goal" },
-                ] as const
-              ).map((sp) => (
-                <div key={sp.label} className="grid gap-1.5 rounded-lg border bg-muted/20 p-2.5">
-                  <div className="text-[11.5px] font-medium text-muted-foreground">{sp.label}</div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-8 gap-1 px-2 text-[11.5px] font-normal hover:bg-muted/60"
-                      onClick={() => recordModalEvent(sp.miss)}
-                    >
-                      <EventIcon type={sp.miss} className="h-3.5 w-3.5" />
-                      <span>未进</span>
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-8 gap-1 px-2 text-[11.5px] font-medium hover:bg-muted/60"
-                      onClick={() => recordModalEvent(sp.goal)}
-                    >
-                      <EventIcon type={sp.goal} className="h-3.5 w-3.5" />
-                      <span>进</span>
-                    </Button>
-                  </div>
-                </div>
-              ))}
             </div>
           </div>
 
