@@ -59,6 +59,8 @@ import {
   updateMatchJerseys,
   updateMatchStarters,
   usePrototypeState,
+  validateMatchEventTime,
+  type EventTimeValidationResult,
   type JerseyColorKey,
   type MatchEventItem,
   type MatchEventType,
@@ -265,13 +267,17 @@ export function MatchDetailPage() {
   const exec = match ? getMatchExecution(match.id) : undefined;
   const executable = match ? isMatchExecutable(match) : false;
   const isKnockout = stage?.format === "淘汰赛";
+  const periodsCount = discipline?.rules.matchDuration.periods ?? 2;
+  const periodMinutes = discipline?.rules.matchDuration.periodMinutes ?? 15;
+  const extraRule = discipline?.rules.knockoutTieRule;
+  const hasExtraTimeRule = isKnockout && extraRule?.mode === "extra_time_then_penalties";
+  const extraPeriodsCount = hasExtraTimeRule ? Math.max(1, extraRule?.extraPeriods ?? 2) : 0;
+  const extraPeriodMinutes = extraRule?.extraPeriodMinutes ?? 5;
 
-  const periodOptions = React.useMemo(() => {
-    const periods = discipline?.rules.matchDuration.periods ?? 2;
-    const extraRule = discipline?.rules.knockoutTieRule;
-    const hasExtra = isKnockout && extraRule?.mode === "extra_time_then_penalties";
-    return getMatchPeriodOptions(periods, hasExtra, extraRule?.extraPeriods ?? 2);
-  }, [discipline, isKnockout]);
+  const periodOptions = React.useMemo(
+    () => getMatchPeriodOptions(periodsCount, hasExtraTimeRule, extraPeriodsCount),
+    [periodsCount, hasExtraTimeRule, extraPeriodsCount]
+  );
 
   const homeEntry = match
     ? entries.find((e) => e.disciplineId === match.disciplineId && e.shortName === match.home)
@@ -533,7 +539,68 @@ export function MatchDetailPage() {
     setEventModalOpen(true);
   };
 
+  const modalTimeCheck = validateMatchEventTime({
+    period: modalPeriod || (periodOptions[0] ?? "上半场"),
+    minStr: modalMinute,
+    secStr: modalSecond,
+    periods: periodsCount,
+    periodMinutes,
+    extraPeriods: extraPeriodsCount,
+    extraPeriodMinutes,
+  });
+
+  const editTimeCheck = validateMatchEventTime({
+    period: editPeriod || (periodOptions[0] ?? "上半场"),
+    minStr: editMinute,
+    secStr: editSecond,
+    periods: periodsCount,
+    periodMinutes,
+    extraPeriods: extraPeriodsCount,
+    extraPeriodMinutes,
+  });
+
+  const renderEventTimeNotice = (
+    check: EventTimeValidationResult,
+    periodLabel: string,
+    secStr: string,
+    onConvertMinute: (nextMin: string) => void
+  ) => {
+    const secPreview = secStr.trim() ? secStr.trim().padStart(2, "0") : "00";
+    if (check.error) {
+      return <div className="text-[11px] font-medium text-destructive">{check.error}</div>;
+    }
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <span className="text-muted-foreground">
+          {periodLabel}累计参考：{String(check.periodStartMinute).padStart(2, "0")}:00–
+          {String(check.periodEndMinute).padStart(2, "0")}:00（含伤停补时，上限{" "}
+          {check.hardMaxMinute}′）
+        </span>
+        {check.suggestedCumulativeMinute !== undefined && (
+          <button
+            type="button"
+            onClick={() => onConvertMinute(String(check.suggestedCumulativeMinute))}
+            className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10.5px] font-medium text-amber-800 hover:bg-amber-100"
+          >
+            <span>
+              {periodLabel}从 {check.periodStartMinute}:00 续计，转为{" "}
+              {String(check.suggestedCumulativeMinute).padStart(2, "0")}:{secPreview}？
+            </span>
+            <span className="font-semibold underline">一键换算</span>
+          </button>
+        )}
+        {check.overtimeHint && (
+          <span className="font-medium text-amber-700">{check.overtimeHint}</span>
+        )}
+      </div>
+    );
+  };
+
   const recordModalEvent = (type: MatchEventType) => {
+    if (modalTimeCheck.error) {
+      toast.warning(modalTimeCheck.error);
+      return;
+    }
     const team = modalTeam;
     const trimmedPlayer = modalPlayer.trim() || undefined;
     const { minute: min, second: sec } = parseTimeFields(modalMinute, modalSecond);
@@ -628,6 +695,10 @@ export function MatchDetailPage() {
         toast.warning("下场球员与上场球员不能为同一人");
         return;
       }
+    }
+    if (editTimeCheck.error) {
+      toast.warning(editTimeCheck.error);
+      return;
     }
     const { minute: minVal, second: secVal } = parseTimeFields(editMinute, editSecond);
     setEvents((prev) =>
@@ -767,9 +838,6 @@ export function MatchDetailPage() {
 
   const yellowThreshold = discipline?.rules.suspensionRule.yellowCardThreshold ?? 3;
   const expectedStarters = getExpectedStartersCount(discipline?.format);
-  const periodsCount = discipline?.rules.matchDuration.periods ?? 2;
-  const periodMinutes = discipline?.rules.matchDuration.periodMinutes ?? 15;
-  const extraPeriodMinutes = discipline?.rules.knockoutTieRule.extraPeriodMinutes ?? 5;
 
   const homePlayInfo = React.useMemo(
     () =>
@@ -1663,21 +1731,26 @@ export function MatchDetailPage() {
                                     </Select>
                                     <div className="flex items-center gap-1">
                                       <Input
-                                        type="number"
-                                        min={0}
+                                        type="text"
+                                        inputMode="numeric"
+                                        maxLength={3}
                                         placeholder="分"
                                         value={editMinute}
-                                        onChange={(e) => setEditMinute(e.target.value)}
+                                        onChange={(e) =>
+                                          setEditMinute(e.target.value.replace(/\D/g, "").slice(0, 3))
+                                        }
                                         className="h-8 px-1.5 text-center font-mono text-[11.5px]"
                                       />
                                       <span className="text-muted-foreground">:</span>
                                       <Input
-                                        type="number"
-                                        min={0}
-                                        max={59}
+                                        type="text"
+                                        inputMode="numeric"
+                                        maxLength={2}
                                         placeholder="秒"
                                         value={editSecond}
-                                        onChange={(e) => setEditSecond(e.target.value)}
+                                        onChange={(e) =>
+                                          setEditSecond(e.target.value.replace(/\D/g, "").slice(0, 2))
+                                        }
                                         className="h-8 px-1.5 text-center font-mono text-[11.5px]"
                                       />
                                     </div>
@@ -1712,6 +1785,12 @@ export function MatchDetailPage() {
                                       })}
                                     </Select>
                                   </div>
+                                  {renderEventTimeNotice(
+                                    editTimeCheck,
+                                    editPeriod || (periodOptions[0] ?? "上半场"),
+                                    editSecond,
+                                    (nextMin) => setEditMinute(nextMin)
+                                  )}
                                   <div className="flex items-center justify-end gap-1">
                                     <Button
                                       size="sm"
@@ -1754,21 +1833,26 @@ export function MatchDetailPage() {
                                   </Select>
                                   <div className="flex items-center gap-1">
                                     <Input
-                                      type="number"
-                                      min={0}
+                                      type="text"
+                                      inputMode="numeric"
+                                      maxLength={3}
                                       placeholder="分"
                                       value={editMinute}
-                                      onChange={(e) => setEditMinute(e.target.value)}
+                                      onChange={(e) =>
+                                        setEditMinute(e.target.value.replace(/\D/g, "").slice(0, 3))
+                                      }
                                       className="h-8 px-1.5 text-center font-mono text-[11.5px]"
                                     />
                                     <span className="text-muted-foreground">:</span>
                                     <Input
-                                      type="number"
-                                      min={0}
-                                      max={59}
+                                      type="text"
+                                      inputMode="numeric"
+                                      maxLength={2}
                                       placeholder="秒"
                                       value={editSecond}
-                                      onChange={(e) => setEditSecond(e.target.value)}
+                                      onChange={(e) =>
+                                        setEditSecond(e.target.value.replace(/\D/g, "").slice(0, 2))
+                                      }
                                       className="h-8 px-1.5 text-center font-mono text-[11.5px]"
                                     />
                                   </div>
@@ -1812,6 +1896,12 @@ export function MatchDetailPage() {
                                       )}
                                   </Select>
                                 </div>
+                                {renderEventTimeNotice(
+                                  editTimeCheck,
+                                  editPeriod || (periodOptions[0] ?? "上半场"),
+                                  editSecond,
+                                  (nextMin) => setEditMinute(nextMin)
+                                )}
                                 <div className="flex items-center justify-between gap-2">
                                   <Input
                                     value={editPlayer}
@@ -2251,47 +2341,60 @@ export function MatchDetailPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-[11.5px] text-muted-foreground">场节：</span>
-                {periodOptions.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setModalPeriod(p)}
-                    className={cn(
-                      "rounded-md border px-2.5 py-1 text-[11.5px] transition-colors",
-                      modalPeriod === p
-                        ? "border-primary bg-primary font-medium text-primary-foreground"
-                        : "bg-card text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {p}
-                  </button>
-                ))}
+            <div className="space-y-1.5 rounded-lg border bg-muted/30 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-[11.5px] text-muted-foreground">场节：</span>
+                  {periodOptions.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setModalPeriod(p)}
+                      className={cn(
+                        "rounded-md border px-2.5 py-1 text-[11.5px] transition-colors",
+                        modalPeriod === p
+                          ? "border-primary bg-primary font-medium text-primary-foreground"
+                          : "bg-card text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1 text-[11.5px]">
+                  <span className="text-muted-foreground">时间：</span>
+                  <Input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={3}
+                    placeholder="00"
+                    value={modalMinute}
+                    onChange={(e) =>
+                      setModalMinute(e.target.value.replace(/\D/g, "").slice(0, 3))
+                    }
+                    className="h-7 w-14 px-1.5 text-center font-mono text-[11.5px]"
+                  />
+                  <span className="text-muted-foreground">分</span>
+                  <Input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={2}
+                    placeholder="00"
+                    value={modalSecond}
+                    onChange={(e) =>
+                      setModalSecond(e.target.value.replace(/\D/g, "").slice(0, 2))
+                    }
+                    className="h-7 w-12 px-1.5 text-center font-mono text-[11.5px]"
+                  />
+                  <span className="text-muted-foreground">秒</span>
+                </div>
               </div>
-              <div className="flex items-center gap-1 text-[11.5px]">
-                <span className="text-muted-foreground">时间：</span>
-                <Input
-                  type="number"
-                  min={0}
-                  placeholder="分"
-                  value={modalMinute}
-                  onChange={(e) => setModalMinute(e.target.value)}
-                  className="h-7 w-14 px-1.5 text-center font-mono text-[11.5px]"
-                />
-                <span className="text-muted-foreground">分</span>
-                <Input
-                  type="number"
-                  min={0}
-                  max={59}
-                  placeholder="秒"
-                  value={modalSecond}
-                  onChange={(e) => setModalSecond(e.target.value)}
-                  className="h-7 w-14 px-1.5 text-center font-mono text-[11.5px]"
-                />
-                <span className="text-muted-foreground">秒</span>
-              </div>
+              {renderEventTimeNotice(
+                modalTimeCheck,
+                modalPeriod || (periodOptions[0] ?? "上半场"),
+                modalSecond,
+                (nextMin) => setModalMinute(nextMin)
+              )}
             </div>
 
             {/* 射门与得分 */}

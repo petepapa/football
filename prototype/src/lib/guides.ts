@@ -90,7 +90,23 @@ export const guides: Record<string, PageGuideContent> = {
       "点击任意已落位场次进入独立单场《比赛记录单》录入页，支持花名册一键记进球/红黄牌/MVP 与保存并录下一场。",
       "支持正常完赛、主/客队弃权（按设项规则预设比分）及淘汰赛平局点球决胜；已完赛场次可填原因后更正并自动重算榜单。",
     ],
-    notes: ["未做线上检录不阻塞赛后直接录入成绩；未落位占位场次沉底置灰防误操作。"],
+    notes: [
+      "未做线上检录不阻塞赛后直接录入成绩；未落位占位场次沉底置灰防误操作。",
+      "事件时间统一遵循国际惯例全场累计计时（如下半场时间叠加在上半场之后），PC 与移动端展示完全一致。",
+    ],
+  },
+  "/matches/:matchId": {
+    title: "比赛记录单（单场录分）",
+    steps: [
+      "时间采用国际足联惯例「全场累计计时」：下半场与加时均叠加在上一节之后连续计时与展示（如 2×12′ 设项：上半场 00:00–12:00，下半场 12:00–24:00，加时自 24:00 续计）。",
+      "位数规范：秒数严格锁定 2 位（00–59）；分钟支持 2–3 位（常规两位补零，同时兼容 11 人制 90′ 及加时赛 120′）。",
+      "两层防错校验：超出单节规定时长弹出「伤停补时」温和提示并放行，超出「总规定时长 + 15′」硬拦截防手抖错输；若在下半场/加时误填单节相对分钟，下方提示「一键换算」转为累计时间。",
+      "点击左右对称花名册球员可快录 10 类标准事件、两步完成换人并自动计算出场时长；同场第 2 张黄牌自动追加「两黄变一红」。",
+    ],
+    notes: [
+      "统一累计时间口径确保纸质记录单补录、PC 录分、移动端现场计时与数据统计/出场时长计算 100% 对齐。",
+      "伤停补时不单设场节，直接记在对应半场累计时间之后即可（例如 2×12′ 上半场 13:20）。",
+    ],
   },
   "/stats": {
     title: "数据统计",
@@ -144,8 +160,11 @@ export const guideFor = (pathname: string): PageGuideContent => {
   const normalized = pathname.startsWith("/football")
     ? pathname.slice("/football".length) || "/dashboard"
     : pathname;
+  if (normalized.startsWith("/matches/") && normalized !== "/matches/") {
+    return guides["/matches/:matchId"] ?? guides["/matches"];
+  }
   const key = Object.keys(guides).find(
-    (k) => normalized === k || normalized.startsWith(`${k}/`)
+    (k) => !k.includes(":") && (normalized === k || normalized.startsWith(`${k}/`))
   );
   return key ? guides[key] : guides["/dashboard"];
 };

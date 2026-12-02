@@ -1765,7 +1765,7 @@ export const foundationScreens: MobileScreenDef[] = [
         },
       ],
       dataRules: [
-        "事件写入 exact 分:秒（minute + second）与所属场节（period）；同场第 2 张黄牌自动追加 note=\"两黄变一红\" 的红牌事件；常规赛手动改比分时记为「仅比分」兜底。",
+        "事件写入 exact 分:秒（minute + second）与所属场节（period），统一遵循国际惯例全场累计时间（如下半场 12:00–24:00）；秒锁 2 位（00–59）、分 2–3 位，超单节提示伤停补时、超总时长+15′硬拦截；同场第 2 张黄牌自动追加「两黄变一红」。",
         "归零保护：若 events.length > 0，点全部归零会关闭调时抽屉并弹确认框，确认后仅重置计时器为未开赛 00:00，不清空已录入事件。",
       ],
       edgeCases: [

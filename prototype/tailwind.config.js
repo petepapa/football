@@ -46,6 +46,10 @@ export default {
       },
       fontFamily: {
         sans: [
+          "Inter",
+          "-apple-system",
+          "BlinkMacSystemFont",
+          "SF Pro Text",
           "PingFang SC",
           "Hiragino Sans GB",
           "Microsoft YaHei",
@@ -54,6 +58,12 @@ export default {
           "system-ui",
           "sans-serif",
         ],
+        mono: ["JetBrains Mono", "SF Mono", "ui-monospace", "Menlo", "Consolas", "monospace"],
+      },
+      boxShadow: {
+        "elev-1": "var(--elev-1)",
+        "elev-2": "var(--elev-2)",
+        "elev-3": "var(--elev-3)",
       },
       keyframes: {
         "accordion-down": {

@@ -1,8 +1,32 @@
 import { useLocation, useNavigate } from "react-router-dom";
-import { FileText, Home, Monitor, Smartphone } from "lucide-react";
+import { ChevronLeft, FileText, Monitor, Smartphone } from "lucide-react";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { cn } from "@/lib/utils";
 import { getProjectByPathname } from "@/platform/registry";
+
+/** 平台标识：抽象奖杯 / 赛道字形 */
+export function PlatformMark({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn(
+        "relative inline-flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-[7px] bg-gradient-to-br from-emerald-400 via-emerald-500 to-sky-500 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_2px_8px_-2px_rgba(16,185,129,0.5)]",
+        className
+      )}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none">
+        <path d="M5 16.5c2.5-5.5 11.5-5.5 14 0" stroke="white" strokeWidth="2.2" strokeLinecap="round" />
+        <circle cx="12" cy="8" r="2.6" fill="white" />
+      </svg>
+    </span>
+  );
+}
+
+const barShell =
+  "sticky top-0 z-40 border-b border-white/[0.07] bg-[#0c0d10] text-white";
+
+const themeSlot =
+  "shrink-0 [&>button]:h-7 [&>button]:rounded-md [&>button]:border-white/10 [&>button]:bg-white/[0.06] [&>button]:text-white/80 [&>button]:shadow-none hover:[&>button]:bg-white/[0.12] hover:[&>button]:text-white";
 
 export function PrototypeBar() {
   const { pathname } = useLocation();
@@ -11,12 +35,15 @@ export function PrototypeBar() {
 
   if (!currentProject) {
     return (
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0B1F19] text-white">
-        <div className="mx-auto flex h-11 max-w-[1280px] items-center justify-between px-6">
-          <span className="text-[13px] font-semibold tracking-tight">
-            健康活力大赛 · 原型中心
-          </span>
-          <div className="shrink-0 [&>button]:border-white/20 [&>button]:bg-white/10 [&>button]:text-white hover:[&>button]:bg-white/20">
+      <header className={barShell}>
+        <div className="mx-auto flex h-11 max-w-[1200px] items-center justify-between px-6">
+          <div className="flex items-center gap-2.5">
+            <PlatformMark />
+            <span className="text-[13px] font-semibold tracking-tight">健康活力大赛</span>
+            <span className="text-[12px] text-white/40">/</span>
+            <span className="text-[12.5px] text-white/60">原型中心</span>
+          </div>
+          <div className={themeSlot}>
             <ThemeToggle />
           </div>
         </div>
@@ -49,52 +76,54 @@ export function PrototypeBar() {
   ];
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0B1F19] text-white">
-      <div className="flex h-11 items-center gap-3 px-6">
+    <header className={barShell}>
+      <div className="flex h-11 items-center gap-3 px-4">
         <button
           type="button"
           onClick={() => navigate("/")}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-[11.5px] font-medium text-white/85 transition-colors hover:bg-white/15 hover:text-white"
+          className="group inline-flex shrink-0 items-center gap-2 rounded-md py-1 pl-1 pr-2 text-[12px] font-medium text-white/70 transition-colors hover:bg-white/[0.06] hover:text-white"
+          title="返回原型中心"
         >
-          <Home className="h-3.5 w-3.5" />
-          <span>首页</span>
+          <ChevronLeft className="h-3.5 w-3.5 text-white/40 transition-transform group-hover:-translate-x-0.5 group-hover:text-white/80" />
+          <PlatformMark className="h-[22px] w-[22px] rounded-[6px]" />
+          <span className="hidden sm:inline">原型中心</span>
         </button>
 
-        <div className="h-5 w-px shrink-0 bg-white/15" />
+        <span className="text-[13px] text-white/20">/</span>
 
         <div className="flex shrink-0 items-center gap-2">
-          <span className="text-[12.5px] font-semibold">{currentProject.shortName}</span>
-          <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-white/75">
+          <span className="text-[12.5px] font-semibold tracking-tight">{currentProject.shortName}</span>
+          <span className="rounded-full border border-white/10 bg-white/[0.06] px-1.5 py-px font-mono text-[9.5px] text-white/60">
             {currentProject.version}
           </span>
         </div>
 
-        <div className="h-5 w-px shrink-0 bg-white/15" />
-
-        <nav className="flex min-w-0 flex-1 items-center gap-1">
-          {tabs.map((tab) => {
-            const active = tab.match(pathname);
-            const Icon = tab.icon;
-            return (
-              <button
-                key={tab.path}
-                type="button"
-                onClick={() => navigate(tab.path)}
-                className={cn(
-                  "flex items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1.5 text-[11.5px] transition-colors",
-                  active
-                    ? "bg-white/15 font-medium text-white"
-                    : "text-white/65 hover:bg-white/10 hover:text-white"
-                )}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {tab.label}
-              </button>
-            );
-          })}
+        <nav className="ml-3 flex min-w-0 flex-1 items-center">
+          <div className="flex items-center gap-0.5 rounded-lg border border-white/[0.07] bg-white/[0.035] p-[3px]">
+            {tabs.map((tab) => {
+              const active = tab.match(pathname);
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.path}
+                  type="button"
+                  onClick={() => navigate(tab.path)}
+                  className={cn(
+                    "flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-[11.5px] transition-all",
+                    active
+                      ? "bg-white/[0.12] font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                      : "text-white/55 hover:text-white/90"
+                  )}
+                >
+                  <Icon className={cn("h-3.5 w-3.5", active ? "text-emerald-300" : "")} />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
         </nav>
 
-        <div className="shrink-0 [&>button]:border-white/20 [&>button]:bg-white/10 [&>button]:text-white hover:[&>button]:bg-white/20">
+        <div className={themeSlot}>
           <ThemeToggle />
         </div>
       </div>

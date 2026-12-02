@@ -44,6 +44,8 @@ import {
   updateMatchJerseys,
   updateMatchStarters,
   usePrototypeState,
+  validateMatchEventTime,
+  type EventTimeValidationResult,
   type JerseyColorKey,
   type MatchEventItem,
   type MatchEventType,
@@ -662,8 +664,64 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     setEventSheet(payload);
   };
 
+  const eventSheetTimeCheck = validateMatchEventTime({
+    period: eventPeriod || currentPeriodLabel,
+    minStr: eventMinute,
+    secStr: eventSecond,
+    periods,
+    periodMinutes,
+    extraPeriods,
+    extraPeriodMinutes,
+  });
+
+  const mobileEditTimeCheck = validateMatchEventTime({
+    period: editPeriod || currentPeriodLabel,
+    minStr: editMinute,
+    secStr: editSecond,
+    periods,
+    periodMinutes,
+    extraPeriods,
+    extraPeriodMinutes,
+  });
+
+  const renderMobileTimeNotice = (
+    check: EventTimeValidationResult,
+    periodLabel: string,
+    secStr: string,
+    onConvertMinute: (nextMin: string) => void
+  ) => {
+    const secPreview = secStr.trim() ? secStr.trim().padStart(2, "0") : "00";
+    if (check.error) {
+      return <div className="text-[10px] font-medium text-rose-500">{check.error}</div>;
+    }
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+        <span className="text-[var(--m-fg-muted)]">
+          {periodLabel}累计：{String(check.periodStartMinute).padStart(2, "0")}:00–
+          {String(check.periodEndMinute).padStart(2, "0")}:00
+        </span>
+        {check.suggestedCumulativeMinute !== undefined && (
+          <button
+            type="button"
+            onClick={() => onConvertMinute(String(check.suggestedCumulativeMinute))}
+            className="rounded border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--m-amber-text)]"
+          >
+            转为累计 {String(check.suggestedCumulativeMinute).padStart(2, "0")}:{secPreview}
+          </button>
+        )}
+        {check.overtimeHint && (
+          <span className="font-medium text-[var(--m-amber-text)]">{check.overtimeHint}</span>
+        )}
+      </div>
+    );
+  };
+
   const handleRecordEvent = (type: MatchEventType) => {
     if (!eventSheet || !match) return;
+    if (eventSheetTimeCheck.error) {
+      toast.warning(eventSheetTimeCheck.error);
+      return;
+    }
     const { side, player } = eventSheet;
     const { minute: evMin, second: evSec } = parseTimeInputs(eventMinute, eventSecond);
     const targetPeriod = eventPeriod || currentPeriodLabel;
@@ -957,6 +1015,10 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
   };
 
   const saveEditEvent = (evId: string) => {
+    if (mobileEditTimeCheck.error) {
+      toast.warning(mobileEditTimeCheck.error);
+      return;
+    }
     const { minute: minVal, second: secVal } = parseTimeInputs(editMinute, editSecond);
     setEvents((prev) =>
       prev.map((item) =>
@@ -1432,25 +1494,36 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                         </select>
                         <div className="col-span-2 flex items-center gap-1">
                           <input
-                            type="number"
-                            min={0}
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={3}
                             placeholder="分"
                             value={editMinute}
-                            onChange={(e) => setEditMinute(e.target.value)}
+                            onChange={(e) =>
+                              setEditMinute(e.target.value.replace(/\D/g, "").slice(0, 3))
+                            }
                             className="w-full rounded border border-[var(--m-border)] bg-[var(--m-canvas)] py-1 text-center font-mono text-[11px]"
                           />
                           <span>:</span>
                           <input
-                            type="number"
-                            min={0}
-                            max={59}
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={2}
                             placeholder="秒"
                             value={editSecond}
-                            onChange={(e) => setEditSecond(e.target.value)}
+                            onChange={(e) =>
+                              setEditSecond(e.target.value.replace(/\D/g, "").slice(0, 2))
+                            }
                             className="w-full rounded border border-[var(--m-border)] bg-[var(--m-canvas)] py-1 text-center font-mono text-[11px]"
                           />
                         </div>
                       </div>
+                      {renderMobileTimeNotice(
+                        mobileEditTimeCheck,
+                        editPeriod || currentPeriodLabel,
+                        editSecond,
+                        (nextMin) => setEditMinute(nextMin)
+                      )}
 
                       {ev.type !== "sub" && (
                         <div className="grid grid-cols-2 gap-1.5">
@@ -2305,48 +2378,56 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
             )}
 
             {/* 场节与时间设置（默认随计时器，支持自由调整以补录过往事件） */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--m-border-subtle)] bg-[var(--m-subtle)] px-2.5 py-2">
-              <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-[var(--m-border-subtle)] bg-[var(--m-canvas)] p-0.5">
-                {periodOptions.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setEventPeriod(p)}
-                    className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
-                      eventPeriod === p
-                        ? "bg-[var(--m-brand)] text-[var(--m-brand-fg)]"
-                        : "text-[var(--m-fg-muted)]"
-                    }`}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
+            <div className="space-y-1.5 rounded-xl border border-[var(--m-border-subtle)] bg-[var(--m-subtle)] px-2.5 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-[var(--m-border-subtle)] bg-[var(--m-canvas)] p-0.5">
+                  {periodOptions.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setEventPeriod(p)}
+                      className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                        eventPeriod === p
+                          ? "bg-[var(--m-brand)] text-[var(--m-brand-fg)]"
+                          : "text-[var(--m-fg-muted)]"
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
 
-              <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--m-border)] bg-[var(--m-canvas)] px-2 py-1 focus-within:border-[var(--m-brand)]">
-                <Clock className="mr-1 h-3 w-3 shrink-0 text-[var(--m-fg-muted)]" />
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={3}
-                  aria-label="事件分钟"
-                  placeholder="00"
-                  value={eventMinute}
-                  onChange={(e) => setEventMinute(e.target.value.replace(/\D/g, "").slice(0, 3))}
-                  className="w-6 bg-transparent text-center font-mono text-[12px] font-bold tabular-nums text-[var(--m-fg)] outline-none placeholder:text-[var(--m-fg-muted)]/50"
-                />
-                <span className="font-mono text-[11.5px] font-bold text-[var(--m-fg-muted)]">:</span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={2}
-                  aria-label="事件秒数"
-                  placeholder="00"
-                  value={eventSecond}
-                  onChange={(e) => setEventSecond(e.target.value.replace(/\D/g, "").slice(0, 2))}
-                  className="w-6 bg-transparent text-center font-mono text-[12px] font-bold tabular-nums text-[var(--m-fg)] outline-none placeholder:text-[var(--m-fg-muted)]/50"
-                />
+                <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--m-border)] bg-[var(--m-canvas)] px-2 py-1 focus-within:border-[var(--m-brand)]">
+                  <Clock className="mr-1 h-3 w-3 shrink-0 text-[var(--m-fg-muted)]" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={3}
+                    aria-label="事件分钟"
+                    placeholder="00"
+                    value={eventMinute}
+                    onChange={(e) => setEventMinute(e.target.value.replace(/\D/g, "").slice(0, 3))}
+                    className="w-6 bg-transparent text-center font-mono text-[12px] font-bold tabular-nums text-[var(--m-fg)] outline-none placeholder:text-[var(--m-fg-muted)]/50"
+                  />
+                  <span className="font-mono text-[11.5px] font-bold text-[var(--m-fg-muted)]">:</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={2}
+                    aria-label="事件秒数"
+                    placeholder="00"
+                    value={eventSecond}
+                    onChange={(e) => setEventSecond(e.target.value.replace(/\D/g, "").slice(0, 2))}
+                    className="w-6 bg-transparent text-center font-mono text-[12px] font-bold tabular-nums text-[var(--m-fg)] outline-none placeholder:text-[var(--m-fg-muted)]/50"
+                  />
+                </div>
               </div>
+              {renderMobileTimeNotice(
+                eventSheetTimeCheck,
+                eventPeriod || currentPeriodLabel,
+                eventSecond,
+                (nextMin) => setEventMinute(nextMin)
+              )}
             </div>
 
             <div>

@@ -4,67 +4,119 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 160 20% 12%;
+    /* 中性冷灰画布 + 深墨文字 + 克制的森林绿主色 */
+    --background: 220 20% 97.6%;
+    --foreground: 224 24% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 160 20% 12%;
+    --card-foreground: 224 24% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 160 20% 12%;
-    --primary: 158 62% 22%;
+    --popover-foreground: 224 24% 11%;
+    --primary: 162 72% 27%;
     --primary-foreground: 150 40% 98%;
-    --secondary: 150 20% 96%;
-    --secondary-foreground: 160 25% 18%;
-    --muted: 150 16% 96%;
-    --muted-foreground: 160 8% 45%;
-    --accent: 152 30% 94%;
-    --accent-foreground: 160 30% 18%;
-    --destructive: 0 62% 42%;
+    --secondary: 220 16% 95.5%;
+    --secondary-foreground: 224 20% 18%;
+    --muted: 220 16% 95.5%;
+    --muted-foreground: 222 9% 46%;
+    --accent: 158 38% 95%;
+    --accent-foreground: 162 40% 18%;
+    --destructive: 357 68% 48%;
     --destructive-foreground: 0 0% 100%;
-    --border: 150 15% 90%;
-    --input: 150 15% 88%;
-    --ring: 158 55% 32%;
-    --radius: 0.625rem;
+    --border: 220 14% 90.5%;
+    --input: 220 13% 87%;
+    --ring: 162 60% 34%;
+    --radius: 0.75rem;
+
+    --shadow-color: 222 30% 18%;
+    --elev-1: 0 1px 2px hsl(var(--shadow-color) / 0.04), 0 1px 1px hsl(var(--shadow-color) / 0.02);
+    --elev-2: 0 1px 2px hsl(var(--shadow-color) / 0.04), 0 6px 20px -10px hsl(var(--shadow-color) / 0.12);
+    --elev-3: 0 2px 4px hsl(var(--shadow-color) / 0.04), 0 18px 40px -18px hsl(var(--shadow-color) / 0.22);
+    --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.7);
   }
 
   .dark {
-    --background: 162 18% 7%;
-    --foreground: 150 15% 92%;
-    --card: 162 16% 10%;
-    --card-foreground: 150 15% 92%;
-    --popover: 162 16% 10%;
-    --popover-foreground: 150 15% 92%;
-    --primary: 156 46% 56%;
-    --primary-foreground: 162 40% 8%;
-    --secondary: 162 12% 16%;
-    --secondary-foreground: 150 15% 90%;
-    --muted: 162 12% 15%;
-    --muted-foreground: 155 8% 62%;
-    --accent: 162 20% 17%;
-    --accent-foreground: 150 20% 92%;
-    --destructive: 0 55% 52%;
+    /* 中性深炭灰，避免整体偏绿发闷 */
+    --background: 228 14% 5.5%;
+    --foreground: 220 16% 93%;
+    --card: 226 12% 8.6%;
+    --card-foreground: 220 16% 93%;
+    --popover: 226 12% 9.5%;
+    --popover-foreground: 220 16% 93%;
+    --primary: 156 58% 52%;
+    --primary-foreground: 165 50% 7%;
+    --secondary: 224 10% 13%;
+    --secondary-foreground: 220 14% 90%;
+    --muted: 224 10% 12.5%;
+    --muted-foreground: 222 8% 60%;
+    --accent: 160 26% 13%;
+    --accent-foreground: 150 30% 90%;
+    --destructive: 357 62% 56%;
     --destructive-foreground: 0 0% 100%;
-    --border: 162 12% 21%;
-    --input: 162 12% 24%;
-    --ring: 156 46% 50%;
+    --border: 224 9% 16%;
+    --input: 224 9% 20%;
+    --ring: 156 55% 48%;
+
+    --shadow-color: 230 30% 2%;
+    --elev-1: 0 1px 2px hsl(var(--shadow-color) / 0.4);
+    --elev-2: 0 1px 2px hsl(var(--shadow-color) / 0.5), 0 8px 24px -12px hsl(var(--shadow-color) / 0.6);
+    --elev-3: 0 2px 4px hsl(var(--shadow-color) / 0.5), 0 24px 48px -20px hsl(var(--shadow-color) / 0.8);
+    --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  }
+
+  /* 子项目品牌色：体测联赛使用湖蓝主色 */
+  [data-project="fitness"] {
+    --primary: 205 85% 38%;
+    --ring: 205 75% 45%;
+    --accent: 204 60% 96%;
+    --accent-foreground: 206 60% 20%;
+  }
+  .dark[data-project="fitness"] {
+    --primary: 199 86% 62%;
+    --primary-foreground: 205 60% 8%;
+    --ring: 199 80% 56%;
+    --accent: 204 35% 14%;
+    --accent-foreground: 200 40% 90%;
   }
 
   * {
     @apply border-border;
   }
 
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
   body {
     @apply bg-background text-foreground antialiased;
-    font-feature-settings: "tnum";
+    font-feature-settings: "tnum", "cv11", "ss01";
+    letter-spacing: 0.005em;
     overflow-x: hidden;
   }
 
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.01em;
+  }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.18);
+  }
+
   ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 10px;
+    height: 10px;
   }
   ::-webkit-scrollbar-thumb {
-    background: hsl(150 12% 84%);
-    border-radius: 8px;
+    background: hsl(var(--foreground) / 0.12);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--foreground) / 0.22);
+    background-clip: padding-box;
+    border: 3px solid transparent;
   }
   ::-webkit-scrollbar-track {
     background: transparent;
@@ -73,11 +125,34 @@
 
 @layer components {
   .surface {
-    @apply rounded-xl border bg-card shadow-[0_1px_2px_rgba(16,44,34,0.04),0_10px_28px_-20px_rgba(16,44,34,0.25)];
+    @apply rounded-xl border bg-card;
+    border-color: hsl(var(--border) / 0.9);
+    box-shadow: var(--surface-highlight), var(--elev-2);
   }
 
   .guide-card {
-    @apply rounded-xl border border-primary/20 bg-accent/60;
+    @apply rounded-xl border border-primary/15 bg-accent/60;
+  }
+
+  /* 平台首页氛围背景 */
+  .bg-atmosphere {
+    background-color: hsl(var(--background));
+    background-image:
+      radial-gradient(60rem 28rem at 15% -10%, hsl(162 70% 45% / 0.10), transparent 60%),
+      radial-gradient(50rem 26rem at 90% 0%, hsl(200 85% 55% / 0.10), transparent 60%);
+  }
+  .dark .bg-atmosphere {
+    background-image:
+      radial-gradient(60rem 28rem at 15% -10%, hsl(162 70% 45% / 0.12), transparent 60%),
+      radial-gradient(50rem 26rem at 90% 0%, hsl(200 85% 55% / 0.10), transparent 60%);
+  }
+
+  .bg-grid-faint {
+    background-image:
+      linear-gradient(to right, hsl(var(--foreground) / 0.04) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(var(--foreground) / 0.04) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(ellipse at 50% 0%, black 30%, transparent 75%);
   }
 
   .phone-shell {

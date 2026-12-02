@@ -279,7 +279,7 @@ export function AwardsPage() {
         </div>
 
         {/* 右区：吸顶发布与正式文档导出 */}
-        <div className="grid content-start gap-4 xl:sticky xl:top-[120px] xl:self-start">
+        <div className="grid content-start gap-4 xl:sticky xl:top-[112px] xl:self-start">
           <Card className="surface">
             <CardHeader className="border-b pb-3.5">
               <div className="flex items-center justify-between">

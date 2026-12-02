@@ -746,7 +746,7 @@ export function DisciplinePage() {
         </div>
 
         {/* 右侧设项摘要 */}
-        <div className="grid content-start gap-4 xl:sticky xl:top-[120px] xl:self-start">
+        <div className="grid content-start gap-4 xl:sticky xl:top-[112px] xl:self-start">
           <Card className="surface">
             <CardHeader className="pb-4">
               <CardTitle>设项摘要</CardTitle>

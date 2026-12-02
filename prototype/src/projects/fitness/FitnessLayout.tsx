@@ -122,6 +122,7 @@ export function FitnessLayout() {
       <WorkspaceShell
         brandTitle="体测联赛专项平台"
         brandSubtitle="健康活力大赛 · 班级体测"
+        brandMark="体"
         navGroups={navGroups}
         pageMeta={fitnessPageMeta}
         defaultPageId="dashboard"

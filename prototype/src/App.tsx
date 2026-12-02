@@ -1,4 +1,6 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import * as React from "react";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { getProjectByPathname } from "@/platform/registry";
 import { AppLayout } from "@/components/layout/AppShell";
 import { Toaster } from "@/lib/toast";
 import { PrototypeBar } from "@/platform/components/PrototypeBar";
@@ -33,9 +35,22 @@ import { FitnessSchedulePage } from "@/projects/fitness/pages/FitnessSchedulePag
 import { FitnessScoringPage } from "@/projects/fitness/pages/FitnessScoringPage";
 import { FitnessSeasonPage } from "@/projects/fitness/pages/FitnessSeasonPage";
 
+/** 根据当前子项目在 <html> 上挂载 data-project，用于切换品牌主色 */
+function ProjectThemeScope() {
+  const { pathname } = useLocation();
+  const projectId = getProjectByPathname(pathname)?.id;
+  React.useEffect(() => {
+    const el = document.documentElement;
+    if (projectId) el.dataset.project = projectId;
+    else delete el.dataset.project;
+  }, [projectId]);
+  return null;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
+      <ProjectThemeScope />
       <div className="flex min-h-screen flex-col bg-background">
         <PrototypeBar />
         <div className="flex-1">

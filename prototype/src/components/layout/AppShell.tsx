@@ -102,6 +102,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <WorkspaceShell
       brandTitle="校园足球赛事平台"
       brandSubtitle="赛事管理后台"
+      brandMark="足"
       navGroups={navGroups}
       pageMeta={pageMeta}
       defaultPageId="dashboard"

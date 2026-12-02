@@ -32,7 +32,7 @@ export function WorkspaceFooter({
   const { pathname } = useLocation();
 
   return (
-    <footer className={cn("mt-8 border-t bg-muted/30", !fullWidth && "pl-[228px]")}>
+    <footer className={cn("mt-4 border-t border-border/70 bg-card/40", !fullWidth && "pl-[232px]")}>
       <div className="mx-auto grid w-full max-w-[1280px] gap-10 px-8 py-10 md:grid-cols-[1.4fr_1fr]">
         <div>
           <div className="flex items-center gap-2 text-[12px] font-semibold text-foreground">
@@ -45,7 +45,7 @@ export function WorkspaceFooter({
                 key={i}
                 className="flex gap-2 text-[12px] leading-relaxed text-muted-foreground"
               >
-                <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[9.5px] font-semibold text-primary">
+                <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[9.5px] font-semibold tabular-nums text-primary ring-1 ring-primary/15">
                   {i + 1}
                 </span>
                 <span>{s}</span>
@@ -68,7 +68,7 @@ export function WorkspaceFooter({
 
         <div className="grid content-start gap-3">
           <div className="text-[12px] font-semibold">页面清单（点击直达）</div>
-          <div className="flex flex-wrap gap-x-3 gap-y-1.5">
+          <div className="-mx-1.5 flex flex-wrap gap-x-1 gap-y-1">
             {navItems.map((item) => {
               const active =
                 pathname === item.path || pathname.startsWith(`${item.path}/`);
@@ -77,8 +77,8 @@ export function WorkspaceFooter({
                   key={item.path}
                   to={item.path}
                   className={cn(
-                    "text-[11px] transition-colors hover:text-primary",
-                    active ? "font-medium text-primary" : "text-muted-foreground"
+                    "rounded-md px-1.5 py-0.5 text-[11px] transition-colors hover:bg-foreground/[0.04] hover:text-primary",
+                    active ? "bg-primary/[0.08] font-medium text-primary" : "text-muted-foreground"
                   )}
                 >
                   {item.label}
