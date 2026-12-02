@@ -223,10 +223,44 @@ export function formatDurationMMSS(totalSeconds: number): string {
 function resolvePeriodIndex(period: string, periods: number): number {
   if (period === "上半场") return 0;
   if (period === "下半场") return 1;
-  if (period === "加时") return periods;
+  if (period === "加时" || period === "加时赛" || period === "加时上半场") return periods;
+  if (period === "加时下半场") return periods + 1;
+  const extraMatched = period.match(/加时第(\d+)节/);
+  if (extraMatched) return periods + Math.max(0, Number(extraMatched[1]) - 1);
   const matched = period.match(/第(\d+)节/);
   if (matched) return Math.max(0, Number(matched[1]) - 1);
   return 0;
+}
+
+/** 计算指定场节在全场累计计时口径下的起点秒数 */
+export function getPeriodStartSeconds(
+  periodIdx: number,
+  periods: number,
+  periodMinutes: number,
+  extraPeriodMinutes = 5
+): number {
+  const safeIdx = Math.max(0, periodIdx);
+  const regPeriods = Math.max(1, periods || 2);
+  const regPeriodSec = Math.max(1, periodMinutes || 15) * 60;
+  const extraSec = Math.max(1, extraPeriodMinutes || 5) * 60;
+  if (safeIdx <= regPeriods) {
+    return safeIdx * regPeriodSec;
+  }
+  return regPeriods * regPeriodSec + (safeIdx - regPeriods) * extraSec;
+}
+
+/** 计算指定场节的单节规定时长（秒） */
+export function getPeriodDurationSeconds(
+  periodIdx: number,
+  periods: number,
+  periodMinutes: number,
+  extraPeriodMinutes = 5
+): number {
+  const regPeriods = Math.max(1, periods || 2);
+  if (periodIdx < regPeriods) {
+    return Math.max(1, periodMinutes || 15) * 60;
+  }
+  return Math.max(1, extraPeriodMinutes || 5) * 60;
 }
 
 /** 根据首发名单与换人/红牌时间线自动计算每位学生的实际出场时长（支持重复上下场） */
@@ -236,9 +270,18 @@ export function computePlayerPlayingTimes(params: {
   events: MatchEventItem[];
   periods: number;
   periodMinutes: number;
+  extraPeriodMinutes?: number;
   currentElapsedSeconds?: number;
 }): { onField: Set<string>; secondsMap: Record<string, number> } {
-  const { side, starters, events, periods, periodMinutes, currentElapsedSeconds } = params;
+  const {
+    side,
+    starters,
+    events,
+    periods,
+    periodMinutes,
+    extraPeriodMinutes = 5,
+    currentElapsedSeconds,
+  } = params;
   const periodSec = Math.max(1, periodMinutes || 15) * 60;
   const fullSec = Math.max(1, periods || 2) * periodSec;
   const endSec =
@@ -255,7 +298,7 @@ export function computePlayerPlayingTimes(params: {
     .filter((ev) => ev.team === side && (ev.type === "sub" || ev.type === "red"))
     .map((ev, idx) => {
       const pIdx = resolvePeriodIndex(ev.period, periods || 2);
-      const baseSec = pIdx * periodSec;
+      const baseSec = getPeriodStartSeconds(pIdx, periods || 2, periodMinutes, extraPeriodMinutes);
       let absSec: number;
       if (ev.minute !== undefined || ev.second !== undefined) {
         const raw = (ev.minute ?? 0) * 60 + (ev.second ?? 0);
@@ -300,13 +343,25 @@ export function computePlayerPlayingTimes(params: {
   };
 }
 
-export function getMatchPeriodOptions(periods: number, hasExtraTime = false): string[] {
+export function getMatchPeriodOptions(
+  periods: number,
+  hasExtraTime = false,
+  extraPeriods = 2
+): string[] {
   const count = Math.max(1, periods || 2);
   const base =
     count === 2
       ? ["上半场", "下半场"]
       : Array.from({ length: count }, (_, idx) => `第${idx + 1}节`);
-  return hasExtraTime ? [...base, "加时"] : base;
+  if (!hasExtraTime) return base;
+  const extraCount = Math.max(1, extraPeriods || 2);
+  const extra =
+    extraCount === 1
+      ? ["加时赛"]
+      : extraCount === 2
+        ? ["加时上半场", "加时下半场"]
+        : Array.from({ length: extraCount }, (_, idx) => `加时第${idx + 1}节`);
+  return [...base, ...extra];
 }
 
 export interface MatchExecutionRecord {

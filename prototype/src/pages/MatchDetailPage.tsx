@@ -268,9 +268,9 @@ export function MatchDetailPage() {
 
   const periodOptions = React.useMemo(() => {
     const periods = discipline?.rules.matchDuration.periods ?? 2;
-    const hasExtra =
-      isKnockout && discipline?.rules.knockoutTieRule.mode === "extra_time_then_penalties";
-    return getMatchPeriodOptions(periods, hasExtra);
+    const extraRule = discipline?.rules.knockoutTieRule;
+    const hasExtra = isKnockout && extraRule?.mode === "extra_time_then_penalties";
+    return getMatchPeriodOptions(periods, hasExtra, extraRule?.extraPeriods ?? 2);
   }, [discipline, isKnockout]);
 
   const homeEntry = match
@@ -769,6 +769,7 @@ export function MatchDetailPage() {
   const expectedStarters = getExpectedStartersCount(discipline?.format);
   const periodsCount = discipline?.rules.matchDuration.periods ?? 2;
   const periodMinutes = discipline?.rules.matchDuration.periodMinutes ?? 15;
+  const extraPeriodMinutes = discipline?.rules.knockoutTieRule.extraPeriodMinutes ?? 5;
 
   const homePlayInfo = React.useMemo(
     () =>
@@ -778,8 +779,9 @@ export function MatchDetailPage() {
         events,
         periods: periodsCount,
         periodMinutes,
+        extraPeriodMinutes,
       }),
-    [homeStarters, events, periodsCount, periodMinutes]
+    [homeStarters, events, periodsCount, periodMinutes, extraPeriodMinutes]
   );
 
   const awayPlayInfo = React.useMemo(
@@ -790,8 +792,9 @@ export function MatchDetailPage() {
         events,
         periods: periodsCount,
         periodMinutes,
+        extraPeriodMinutes,
       }),
-    [awayStarters, events, periodsCount, periodMinutes]
+    [awayStarters, events, periodsCount, periodMinutes, extraPeriodMinutes]
   );
 
   const togglePcStarter = (side: "home" | "away", label: string) => {

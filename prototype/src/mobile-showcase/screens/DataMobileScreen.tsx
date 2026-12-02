@@ -27,6 +27,8 @@ import { MobileBottomSheet, PhoneViewport } from "../PhoneChrome";
 import {
   setSelectedMobileMatchEntryMode,
   setSelectedMobileMatchId,
+  useSelectedMobileDataTarget,
+  useSelectedMobileMatchId,
 } from "../mobileSelection";
 import type { MobileScreenContext } from "../types";
 
@@ -464,6 +466,15 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
   const [teamSort, setTeamSort] = React.useState<TeamSortMode>("attack");
   const [awardsSheetOpen, setAwardsSheetOpen] = React.useState(false);
 
+  const dataTarget = useSelectedMobileDataTarget();
+  React.useEffect(() => {
+    if (!dataTarget) return;
+    setDisciplineId(dataTarget.disciplineId);
+    if (dataTarget.segment) {
+      setSeg(dataTarget.segment);
+    }
+  }, [dataTarget?.nonce]);
+
   const currentDiscipline =
     disciplines.find((d) => d.id === disciplineId) ?? disciplines[0];
 
@@ -775,8 +786,9 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
       return;
     }
     setSelectedMobileMatchId(m.id);
-    setSelectedMobileMatchEntryMode("quick");
-    ctx.navigate("F-05", "push");
+    setSelectedMobileMatchEntryMode("live");
+    const rec = getMatchExecution(m.id);
+    ctx.navigate(rec.state === "FINISHED" ? "F-05" : "F-05A", "push");
   };
 
   const isClosed = closedDisciplineIds.includes(currentDiscipline.id);
@@ -998,131 +1010,19 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
           </div>
         )}
 
-        {/* 分栏 2：淘汰赛对阵图（默认 SVG 晋级树 + 轮次列表切换） */}
+        {/* 分栏 2：淘汰赛对阵图（复用 KnockoutBracketBrowser） */}
         {seg === "bracket" && (
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
-                {knockoutStages.map((ks) => {
-                  const active = ks.id === activeKnockoutStage?.id;
-                  const stageTag =
-                    ks.status === "待生成"
-                      ? "待生成"
-                      : ks.status === "待抽签" && !drawnStages.has(ks.id)
-                        ? "待抽签"
-                        : null;
-                  return (
-                    <button
-                      key={ks.id}
-                      type="button"
-                      onClick={() => setBracketStageId(ks.id)}
-                      className={`flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
-                        active
-                          ? "border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] text-[var(--m-brand-text)]"
-                          : "border-[var(--m-border)] bg-[var(--m-surface)] text-[var(--m-fg-muted)]"
-                      }`}
-                    >
-                      <span>{ks.name}</span>
-                      {stageTag && (
-                        <span className="rounded bg-[var(--m-amber-soft)] px-1 text-[9px] text-[var(--m-amber-text)]">
-                          {stageTag}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex shrink-0 rounded-lg border border-[var(--m-border)] bg-[var(--m-surface)] p-0.5 text-[10.5px]">
-                <button
-                  type="button"
-                  onClick={() => setBracketView("tree")}
-                  className={`rounded-md px-2 py-0.5 font-medium ${
-                    bracketView === "tree"
-                      ? "bg-[var(--m-brand-soft)] font-semibold text-[var(--m-brand-text)]"
-                      : "text-[var(--m-fg-muted)]"
-                  }`}
-                >
-                  树图
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBracketView("list")}
-                  className={`rounded-md px-2 py-0.5 font-medium ${
-                    bracketView === "list"
-                      ? "bg-[var(--m-brand-soft)] font-semibold text-[var(--m-brand-text)]"
-                      : "text-[var(--m-fg-muted)]"
-                  }`}
-                >
-                  轮次
-                </button>
-              </div>
-            </div>
-
-            {bracketView === "tree" ? (
-              <MobileBracketTree
-                matches={activeKnockoutMatches}
-                onSelectMatch={handleOpenMatch}
-              />
-            ) : (
-              <div className="space-y-2">
-                {activeKnockoutMatches.map((m) => {
-                  const rec = getMatchExecution(m.id);
-                  const finished = rec.state === "FINISHED";
-                  const lockedBye = m.status === "locked" || m.away === "轮空";
-                  const executable = isMatchExecutable(m);
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      disabled={lockedBye}
-                      onClick={() => handleOpenMatch(m)}
-                      className={`flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] px-3 py-2.5 text-left ${
-                        lockedBye ? "opacity-70" : "active:bg-[var(--m-subtle)]"
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-[10.5px] font-medium text-[var(--m-brand-text)]">
-                          {m.round} · #{m.code}
-                        </div>
-                        <div className="mt-0.5 truncate text-[13px] font-semibold text-[var(--m-fg)]">
-                          {m.home} <span className="font-normal text-[var(--m-fg-muted)]">vs</span>{" "}
-                          {m.away}
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {lockedBye ? (
-                          <span className="rounded-full bg-[var(--m-subtle)] px-2 py-0.5 text-[10px] text-[var(--m-fg-muted)]">
-                            轮空晋级
-                          </span>
-                        ) : finished ? (
-                          <span className="rounded-full bg-[var(--m-brand-soft)] px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--m-brand-text)]">
-                            {rec.homeScore}:{rec.awayScore}
-                            {rec.penaltyHome !== undefined
-                              ? ` (点${rec.penaltyHome}:${rec.penaltyAway})`
-                              : ""}
-                          </span>
-                        ) : (
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                              executable
-                                ? "bg-[var(--m-amber-soft)] text-[var(--m-amber-text)]"
-                                : "bg-[var(--m-subtle)] text-[var(--m-fg-muted)]"
-                            }`}
-                          >
-                            {executable ? "未开赛" : "待落位"}
-                          </span>
-                        )}
-                        {!lockedBye && (
-                          <ChevronRight className="h-4 w-4 text-[var(--m-fg-faint)]" />
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          <KnockoutBracketBrowser
+            knockoutStages={knockoutStages}
+            activeKnockoutStage={activeKnockoutStage}
+            bracketStageId={bracketStageId}
+            setBracketStageId={setBracketStageId}
+            bracketView={bracketView}
+            setBracketView={setBracketView}
+            drawnStages={drawnStages}
+            activeKnockoutMatches={activeKnockoutMatches}
+            onSelectMatch={handleOpenMatch}
+          />
         )}
 
         {/* 分栏 3：射手榜（标准并列排名 · 默认 Top 10 可展开） */}
@@ -1651,6 +1551,238 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
           )}
         </div>
       </MobileBottomSheet>
+    </PhoneViewport>
+  );
+}
+
+/** 复用对阵树图与轮次视图（供 DataFoundationScreen 与 F-02D 对阵图二级页共用） */
+function KnockoutBracketBrowser({
+  knockoutStages,
+  activeKnockoutStage,
+  bracketStageId,
+  setBracketStageId,
+  bracketView,
+  setBracketView,
+  drawnStages,
+  activeKnockoutMatches,
+  onSelectMatch,
+}: {
+  knockoutStages: (typeof stages)[number][];
+  activeKnockoutStage: (typeof stages)[number] | undefined;
+  bracketStageId: string;
+  setBracketStageId: (id: string) => void;
+  bracketView: "tree" | "list";
+  setBracketView: (v: "tree" | "list") => void;
+  drawnStages: Set<string>;
+  activeKnockoutMatches: MatchItem[];
+  onSelectMatch: (m: MatchItem) => void;
+}) {
+  if (knockoutStages.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--m-border)] bg-[var(--m-surface)] px-4 py-10 text-center text-[12px] text-[var(--m-fg-muted)]">
+        当前设项暂未配置淘汰赛对阵图
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
+          {knockoutStages.map((ks) => {
+            const active = ks.id === (activeKnockoutStage?.id ?? bracketStageId);
+            const stageTag =
+              ks.status === "待生成"
+                ? "待生成"
+                : ks.status === "待抽签" && !drawnStages.has(ks.id)
+                  ? "待抽签"
+                  : null;
+            return (
+              <button
+                key={ks.id}
+                type="button"
+                onClick={() => setBracketStageId(ks.id)}
+                className={`flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                  active
+                    ? "border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] text-[var(--m-brand-text)]"
+                    : "border-[var(--m-border)] bg-[var(--m-surface)] text-[var(--m-fg-muted)]"
+                }`}
+              >
+                <span>{ks.name}</span>
+                {stageTag && (
+                  <span className="rounded bg-[var(--m-amber-soft)] px-1 text-[9px] text-[var(--m-amber-text)]">
+                    {stageTag}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex shrink-0 rounded-lg border border-[var(--m-border)] bg-[var(--m-surface)] p-0.5 text-[10.5px]">
+          <button
+            type="button"
+            onClick={() => setBracketView("tree")}
+            className={`rounded-md px-2 py-0.5 font-medium ${
+              bracketView === "tree"
+                ? "bg-[var(--m-brand-soft)] font-semibold text-[var(--m-brand-text)]"
+                : "text-[var(--m-fg-muted)]"
+            }`}
+          >
+            树图
+          </button>
+          <button
+            type="button"
+            onClick={() => setBracketView("list")}
+            className={`rounded-md px-2 py-0.5 font-medium ${
+              bracketView === "list"
+                ? "bg-[var(--m-brand-soft)] font-semibold text-[var(--m-brand-text)]"
+                : "text-[var(--m-fg-muted)]"
+            }`}
+          >
+            轮次
+          </button>
+        </div>
+      </div>
+
+      {bracketView === "tree" ? (
+        <MobileBracketTree matches={activeKnockoutMatches} onSelectMatch={onSelectMatch} />
+      ) : (
+        <div className="space-y-2">
+          {activeKnockoutMatches.map((m) => {
+            const rec = getMatchExecution(m.id);
+            const finished = rec.state === "FINISHED";
+            const lockedBye = m.status === "locked" || m.away === "轮空";
+            const executable = isMatchExecutable(m);
+            return (
+              <button
+                key={m.id}
+                type="button"
+                disabled={lockedBye}
+                onClick={() => onSelectMatch(m)}
+                className={`flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] px-3 py-2.5 text-left ${
+                  lockedBye ? "opacity-70" : "active:bg-[var(--m-subtle)]"
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-[10.5px] font-medium text-[var(--m-brand-text)]">
+                    {m.round} · #{m.code}
+                  </div>
+                  <div className="mt-0.5 truncate text-[13px] font-semibold text-[var(--m-fg)]">
+                    {m.home} <span className="font-normal text-[var(--m-fg-muted)]">vs</span>{" "}
+                    {m.away}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {lockedBye ? (
+                    <span className="rounded-full bg-[var(--m-subtle)] px-2 py-0.5 text-[10px] text-[var(--m-fg-muted)]">
+                      轮空晋级
+                    </span>
+                  ) : finished ? (
+                    <span className="rounded-full bg-[var(--m-brand-soft)] px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--m-brand-text)]">
+                      {rec.homeScore}:{rec.awayScore}
+                      {rec.penaltyHome !== undefined
+                        ? ` (点${rec.penaltyHome}:${rec.penaltyAway})`
+                        : ""}
+                    </span>
+                  ) : (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                        executable
+                          ? "bg-[var(--m-amber-soft)] text-[var(--m-amber-text)]"
+                          : "bg-[var(--m-subtle)] text-[var(--m-fg-muted)]"
+                      }`}
+                    >
+                      {executable ? "未开赛" : "待落位"}
+                    </span>
+                  )}
+                  {!lockedBye && <ChevronRight className="h-4 w-4 text-[var(--m-fg-faint)]" />}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** F-02D 独立设项对阵图二级页（点「对阵」卡片 push 进入，左上角 ‹ 无损返回比赛列表） */
+export function MatchBracketMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
+  const { disciplines } = usePrototypeState();
+  const { assignments, drawnStages } = useDrawState();
+  const dataTarget = useSelectedMobileDataTarget();
+  const selectedMatchId = useSelectedMobileMatchId();
+
+  const allMerged = getMergedMatches();
+  const fallbackMatch = allMerged.find((m) => m.id === selectedMatchId);
+  const discipline =
+    disciplines.find((d) => d.id === dataTarget?.disciplineId) ??
+    disciplines.find((d) => d.id === fallbackMatch?.disciplineId) ??
+    disciplines[0];
+
+  const knockoutStages = React.useMemo(
+    () =>
+      stages
+        .filter((s) => s.disciplineId === discipline.id && s.format === "淘汰赛")
+        .sort((a, b) => a.seq - b.seq),
+    [discipline.id]
+  );
+
+  const [bracketStageId, setBracketStageId] = React.useState<string>("");
+  const [bracketView, setBracketView] = React.useState<"tree" | "list">("tree");
+
+  React.useEffect(() => {
+    const defaultKo =
+      [...knockoutStages].reverse().find((s) => s.status !== "待生成") ?? knockoutStages[0];
+    setBracketStageId(defaultKo?.id ?? "");
+  }, [discipline.id, knockoutStages]);
+
+  const activeKnockoutStage =
+    knockoutStages.find((s) => s.id === bracketStageId) ?? knockoutStages[0];
+
+  const activeKnockoutMatches = React.useMemo(() => {
+    if (!activeKnockoutStage) return [];
+    return getMergedMatches()
+      .filter((m) => m.disciplineId === discipline.id && m.stageId === activeKnockoutStage.id)
+      .map((m) => ({ ...m, ...(assignments[m.id] ?? {}) }));
+  }, [activeKnockoutStage, discipline.id, assignments]);
+
+  const handleSelectMatch = (m: MatchItem) => {
+    if (m.status === "locked" || m.away === "轮空") return;
+    if (!isMatchExecutable(m)) {
+      toast.info(`场${m.code} 尚未落位（${m.home} vs ${m.away}）`);
+      return;
+    }
+    setSelectedMobileMatchId(m.id);
+    setSelectedMobileMatchEntryMode("live");
+    const rec = getMatchExecution(m.id);
+    ctx.navigate(rec.state === "FINISHED" ? "F-05" : "F-05A", "push");
+  };
+
+  return (
+    <PhoneViewport platform="app" title="对阵图" canBack onBack={() => ctx.goBack("F-02")}>
+      <div className="space-y-3 p-3.5">
+        <div className="rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] px-3 py-2.5">
+          <div className="text-[12.5px] font-semibold text-[var(--m-fg)]">{discipline.name}</div>
+          <div className="mt-0.5 text-[10.5px] text-[var(--m-fg-muted)]">
+            {activeKnockoutStage?.status === "待抽签" && !drawnStages.has(activeKnockoutStage.id)
+              ? "当前阶段尚未在 PC 端完成抽签，落位后自动解锁录分"
+              : "查看签位与晋级关系，点击已落位比赛可直接查看或录入"}
+          </div>
+        </div>
+
+        <KnockoutBracketBrowser
+          knockoutStages={knockoutStages}
+          activeKnockoutStage={activeKnockoutStage}
+          bracketStageId={bracketStageId}
+          setBracketStageId={setBracketStageId}
+          bracketView={bracketView}
+          setBracketView={setBracketView}
+          drawnStages={drawnStages}
+          activeKnockoutMatches={activeKnockoutMatches}
+          onSelectMatch={handleSelectMatch}
+        />
+      </div>
     </PhoneViewport>
   );
 }
