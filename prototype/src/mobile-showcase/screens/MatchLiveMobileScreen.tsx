@@ -13,7 +13,6 @@ import {
   Play,
   Plus,
   RotateCcw,
-  RotateCw,
   Star,
   Trash2,
   Users,
@@ -61,7 +60,7 @@ import type { MobileScreenContext } from "../types";
 const SCORE_EVENTS: { type: MatchEventType; label: string }[] = [
   { type: "goal", label: "进球" },
   { type: "shot_miss", label: "射门未进" },
-  { type: "free_kick_goal", label: "任意球进" },
+  { type: "free_kick_goal", label: "任意球直接破门" },
   { type: "penalty_goal", label: "点球进" },
   { type: "penalty_miss", label: "点球未进" },
   { type: "own_goal", label: "乌龙球" },
@@ -320,7 +319,6 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
   const [homeJersey, setHomeJersey] = React.useState<JerseyColorKey>(exec?.homeJersey ?? "red");
   const [awayJersey, setAwayJersey] = React.useState<JerseyColorKey>(exec?.awayJersey ?? "blue");
   const [events, setEvents] = React.useState<MatchEventItem[]>(exec?.events ?? []);
-  const [redoStack, setRedoStack] = React.useState<MatchEventItem[]>([]);
   const [scoreMode, setScoreMode] = React.useState<"auto" | "manual">("auto");
   const [manualHome, setManualHome] = React.useState<number>(exec?.homeScore ?? 0);
   const [manualAway, setManualAway] = React.useState<number>(exec?.awayScore ?? 0);
@@ -410,7 +408,6 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     setForfeitSide(exec.forfeitSide ?? "away");
     setHomeJersey(exec.homeJersey ?? "red");
     setAwayJersey(exec.awayJersey ?? "blue");
-    setRedoStack([]);
     setManualHome(exec.homeScore ?? 0);
     setManualAway(exec.awayScore ?? 0);
     setPenaltyHome(exec.penaltyHome !== undefined ? String(exec.penaltyHome) : "");
@@ -645,7 +642,6 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
 
   const appendEvents = (newItems: MatchEventItem[]) => {
     setEvents((prev) => [...prev, ...newItems]);
-    setRedoStack([]);
   };
 
   const openEventSheet = (payload: {
@@ -987,22 +983,6 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
       return;
     }
     setTimerRunning((v) => !v);
-  };
-
-  const handleUndo = () => {
-    if (events.length === 0) return;
-    const last = events[events.length - 1];
-    setEvents((prev) => prev.slice(0, -1));
-    setRedoStack((prev) => [...prev, last]);
-    toast.info("已撤销上一条事件");
-  };
-
-  const handleRedo = () => {
-    if (redoStack.length === 0) return;
-    const item = redoStack[redoStack.length - 1];
-    setRedoStack((prev) => prev.slice(0, -1));
-    setEvents((prev) => [...prev, item]);
-    toast.info("已恢复上一条撤销事件");
   };
 
   const beginEditEvent = (ev: MatchEventItem) => {
@@ -1608,7 +1588,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                           type="button"
                           onClick={() => {
                             setEvents((prev) => prev.filter((x) => x.id !== ev.id));
-                            setRedoStack((prev) => [...prev, ev]);
+                            toast.info("已删除该条记录");
                           }}
                           className="p-0.5 text-[var(--m-fg-faint)]"
                         >
@@ -1639,7 +1619,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                           type="button"
                           onClick={() => {
                             setEvents((prev) => prev.filter((x) => x.id !== ev.id));
-                            setRedoStack((prev) => [...prev, ev]);
+                            toast.info("已删除该条记录");
                           }}
                           className="p-0.5 text-[var(--m-fg-faint)]"
                         >
@@ -1761,7 +1741,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
       footer={
         executable && !isReadOnlyReport ? (
           resultType === "normal" ? (
-            /* 底部仅保留单行只读事件播报条，点击拉起时间线回看/撤销/纠错，释放主屏视口并防止误点完赛 */
+            /* 底部仅保留单行只读事件播报条，点击拉起时间线回看与精准纠错，释放主屏视口并防止误点完赛 */
             <button
               type="button"
               onClick={() => setTimelineSheetOpen(true)}
@@ -2590,7 +2570,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
           })()}
       </MobileBottomSheet>
 
-      {/* 抽屉 2：PC 同款双向时间线（仅用于回看、撤销恢复与原地纠错） */}
+      {/* 抽屉 2：PC 同款双向时间线（回看 + 原地精准 ✎ 纠错 / 🗑 删除） */}
       <MobileBottomSheet
         open={timelineSheetOpen}
         onClose={() => {
@@ -2601,29 +2581,12 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
       >
         {match && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={events.length === 0}
-                  onClick={handleUndo}
-                  className="inline-flex items-center gap-1 rounded-md border border-[var(--m-border)] px-2 py-1 text-[10.5px] text-[var(--m-fg)] disabled:opacity-40"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  撤销
-                </button>
-                <button
-                  type="button"
-                  disabled={redoStack.length === 0}
-                  onClick={handleRedo}
-                  className="inline-flex items-center gap-1 rounded-md border border-[var(--m-border)] px-2 py-1 text-[10.5px] text-[var(--m-fg)] disabled:opacity-40"
-                >
-                  <RotateCw className="h-3 w-3" />
-                  恢复
-                </button>
+            {events.length > 0 && (
+              <div className="flex items-center justify-between text-[10.5px] text-[var(--m-fg-muted)]">
+                <span>按场节与累计时间排序</span>
+                <span>点 ✎ 纠错 · 🗑 删除</span>
               </div>
-              <span className="text-[10px] text-[var(--m-fg-muted)]">点 ✎ 纠错 · 🗑 删除</span>
-            </div>
+            )}
 
             {renderTimelineGroups(false, "暂无事件记录，点击左右花名册球员即可录入")}
           </div>
@@ -2846,7 +2809,6 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                       type="button"
                       onClick={() => {
                         setEvents([]);
-                        setRedoStack([]);
                         setResultType("normal");
                         setScoreMode("auto");
                         setManualHome(0);
@@ -2896,7 +2858,6 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                       return;
                     }
                     setEvents([]);
-                    setRedoStack([]);
                     setPhase("pre");
                     setClockSec(0);
                     setTimerRunning(false);

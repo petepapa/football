@@ -16,7 +16,6 @@ import {
   Plus,
   Printer,
   RotateCcw,
-  RotateCw,
   ShieldAlert,
   Star,
   Trash2,
@@ -88,7 +87,7 @@ import { cn } from "@/lib/utils";
 const EVENT_TYPE_OPTIONS: { value: MatchEventType; label: string }[] = [
   { value: "goal", label: "进球" },
   { value: "shot_miss", label: "射门未进" },
-  { value: "free_kick_goal", label: "任意球进" },
+  { value: "free_kick_goal", label: "任意球直接破门" },
   { value: "penalty_goal", label: "点球进" },
   { value: "penalty_miss", label: "点球未进" },
   { value: "own_goal", label: "乌龙球（对方+1）" },
@@ -134,7 +133,7 @@ function EventIcon({
     );
   }
 
-  // 2. 所有进球（运动战 / 任意球进 / 点球进）统一使用足球图标
+  // 2. 所有进球（运动战 / 任意球直接破门 / 点球进）统一使用足球图标
   if (type === "goal" || type === "free_kick_goal" || type === "penalty_goal") {
     return (
       <svg
@@ -332,8 +331,6 @@ export function MatchDetailPage() {
   const [penaltyAway, setPenaltyAway] = React.useState<string>("");
   const [mvp, setMvp] = React.useState<string>("");
   const [events, setEvents] = React.useState<MatchEventItem[]>([]);
-  const [undoIds, setUndoIds] = React.useState<string[]>([]);
-  const [redoStack, setRedoStack] = React.useState<MatchEventItem[]>([]);
   const [homeStarters, setHomeStarters] = React.useState<string[]>([]);
   const [awayStarters, setAwayStarters] = React.useState<string[]>([]);
   const [editStartersSide, setEditStartersSide] = React.useState<"home" | "away" | null>(null);
@@ -388,8 +385,6 @@ export function MatchDetailPage() {
     setPenaltyAway(exec.penaltyAway !== undefined ? String(exec.penaltyAway) : "");
     setMvp(exec.mvp ?? "");
     setEvents(exec.events);
-    setUndoIds([]);
-    setRedoStack([]);
     const expected = getExpectedStartersCount(discipline?.format);
     setHomeStarters(
       exec.homeStarters?.length
@@ -634,11 +629,9 @@ export function MatchDetailPage() {
         note: "两黄变一红",
       };
       setEvents((prev) => [...prev, newItem, autoRed]);
-      setUndoIds((prev) => [...prev, baseId, redId]);
       toast.warning(`${trimmedPlayer} 本场累计第 2 张黄牌，已自动触发「两黄变一红」罚下`);
     } else {
       setEvents((prev) => [...prev, newItem]);
-      setUndoIds((prev) => [...prev, baseId]);
       if (type === "own_goal") {
         const benefitTeam = team === "home" ? match.away : match.home;
         toast.info(`已记录乌龙球，${benefitTeam} 比分自动 +1`);
@@ -650,28 +643,6 @@ export function MatchDetailPage() {
     if (!keepModalOpen) {
       setEventModalOpen(false);
     }
-  };
-
-  const handleUndoLast = () => {
-    if (events.length === 0) return;
-    const lastUndo = undoIds[undoIds.length - 1];
-    const removeId =
-      lastUndo && events.some((e) => e.id === lastUndo) ? lastUndo : events[events.length - 1].id;
-    const removed = events.find((e) => e.id === removeId);
-    setEvents((prev) => prev.filter((e) => e.id !== removeId));
-    setUndoIds((prev) => prev.filter((id) => id !== removeId));
-    if (removed) setRedoStack((prev) => [...prev, removed]);
-    if (editingId === removeId) setEditingId(null);
-    toast.info("已撤销上一条比赛事件");
-  };
-
-  const handleRedoLast = () => {
-    if (redoStack.length === 0) return;
-    const item = redoStack[redoStack.length - 1];
-    setRedoStack((prev) => prev.slice(0, -1));
-    setEvents((prev) => [...prev, item]);
-    setUndoIds((prev) => [...prev, item.id]);
-    toast.info("已恢复上一条撤销事件");
   };
 
   const beginEditEvent = (ev: MatchEventItem) => {
@@ -904,8 +875,6 @@ export function MatchDetailPage() {
       type: "sub",
     };
     setEvents((prev) => [...prev, subEvent]);
-    setUndoIds((prev) => [...prev, subEvent.id]);
-    setRedoStack([]);
     setPcSwapState(null);
     const tLabel = formatEventTime(subEvent);
     toast.success(`已记录换人：${outPlayer} ↓ / ${inPlayer} ↑${tLabel ? `（${subEvent.period} ${tLabel}）` : ""}`);
@@ -1627,29 +1596,10 @@ export function MatchDetailPage() {
                   </span>
                 </div>
 
-                {resultType === "normal" && (
-                  <div className="flex items-center gap-1">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={events.length === 0}
-                      className="h-7 gap-1 px-2 text-[11px]"
-                      onClick={handleUndoLast}
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      撤销
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={redoStack.length === 0}
-                      className="h-7 gap-1 px-2 text-[11px]"
-                      onClick={handleRedoLast}
-                    >
-                      <RotateCw className="h-3 w-3" />
-                      恢复
-                    </Button>
-                  </div>
+                {resultType === "normal" && events.length > 0 && (
+                  <span className="text-[11px] text-muted-foreground">
+                    点事件行旁 ✎ 纠错 · 🗑 删除
+                  </span>
                 )}
               </div>
             </CardHeader>
@@ -1947,9 +1897,10 @@ export function MatchDetailPage() {
                               <button
                                 type="button"
                                 title="删除该条事件"
-                                onClick={() =>
-                                  setEvents((prev) => prev.filter((x) => x.id !== ev.id))
-                                }
+                                onClick={() => {
+                                  setEvents((prev) => prev.filter((x) => x.id !== ev.id));
+                                  toast.info("已删除该条事件");
+                                }}
                                 className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                               >
                                 <Trash2 className="h-3 w-3" />
@@ -2405,7 +2356,7 @@ export function MatchDetailPage() {
                   [
                     { type: "goal", label: "进球" },
                     { type: "shot_miss", label: "射门未进" },
-                    { type: "free_kick_goal", label: "任意球进" },
+                    { type: "free_kick_goal", label: "任意球直接破门" },
                     { type: "penalty_goal", label: "点球进" },
                     { type: "penalty_miss", label: "点球未进" },
                     { type: "own_goal", label: "乌龙球" },

@@ -186,7 +186,7 @@ export function formatMatchEventLabel(ev: MatchEventItem): string {
     case "own_goal":
       return "乌龙球";
     case "free_kick_goal":
-      return "任意球进";
+      return "任意球直接破门";
     case "penalty_goal":
       return "点球进";
     case "penalty_miss":

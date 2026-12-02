@@ -1740,7 +1740,7 @@ export const foundationScreens: MobileScreenDef[] = [
         },
         {
           trigger: "点击底部只读播报条",
-          action: "拉起 PC 同款双向时间线抽屉，统一执行撤销、恢复、行内 ✎ 分:秒/类型改写及 🗑 删除",
+          action: "拉起 PC 同款双向时间线抽屉，统一用于回看与精准纠错（单条 ✎ 分:秒/类型改写及 🗑 删除）",
           transition: "modal",
           targetLabel: "抽屉：双向时间线（只读回看与纠错）",
         },
