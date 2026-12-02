@@ -369,7 +369,13 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     player?: string;
     isOnField: boolean;
   } | null>(null);
-  const [autoSubInOnEvent, setAutoSubInOnEvent] = React.useState(true);
+  const [eventPeriod, setEventPeriod] = React.useState<string>("上半场");
+  const [eventMinute, setEventMinute] = React.useState<string>("");
+  const [eventSecond, setEventSecond] = React.useState<string>("");
+  const [benchSubInSheet, setBenchSubInSheet] = React.useState<{
+    side: "home" | "away";
+    inPlayer: string;
+  } | null>(null);
   const [timelineSheetOpen, setTimelineSheetOpen] = React.useState(false);
   const [statsSheetOpen, setStatsSheetOpen] = React.useState(false);
   const [jerseySheetOpen, setJerseySheetOpen] = React.useState(false);
@@ -414,6 +420,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     setSwapState(null);
     setHalftimeDraft({ home: null, away: null });
     setEventSheet(null);
+    setBenchSubInSheet(null);
     setTimelineSheetOpen(false);
     setStatsSheetOpen(false);
     setClockAdjustOpen(false);
@@ -593,32 +600,33 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     setRedoStack([]);
   };
 
+  const openEventSheet = (payload: {
+    side: "home" | "away";
+    player?: string;
+    isOnField: boolean;
+  }) => {
+    setEventPeriod(currentPeriodLabel);
+    if (phase === "pre" && clockSec === 0) {
+      setEventMinute("");
+      setEventSecond("");
+    } else {
+      setEventMinute(String(Math.floor(clockSec / 60)).padStart(2, "0"));
+      setEventSecond(String(clockSec % 60).padStart(2, "0"));
+    }
+    setEventSheet(payload);
+  };
+
   const handleRecordEvent = (type: MatchEventType) => {
     if (!eventSheet || !match) return;
-    const { side, player, isOnField } = eventSheet;
-    const min = Math.floor(clockSec / 60);
-    const sec = clockSec % 60;
+    const { side, player } = eventSheet;
+    const { minute: evMin, second: evSec } = parseTimeInputs(eventMinute, eventSecond);
+    const targetPeriod = eventPeriod || currentPeriodLabel;
     const items: MatchEventItem[] = [];
 
-    if (player && !isOnField && phase === "live" && autoSubInOnEvent) {
-      items.push({
-        id: `ev-sub-${Date.now()}-auto`,
-        period: currentPeriodLabel,
-        minute: min,
-        second: sec,
-        team: side,
-        playerIn: player,
-        type: "sub",
-        note: "事件补齐上场",
-      });
-    }
-
-    const evMin = phase === "pre" ? undefined : min;
-    const evSec = phase === "pre" ? undefined : sec;
     const mainId = `ev-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const mainEvent: MatchEventItem = {
       id: mainId,
-      period: currentPeriodLabel,
+      period: targetPeriod,
       minute: evMin,
       second: evSec,
       team: side,
@@ -634,7 +642,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     if (type === "yellow" && player && priorYellows >= 1) {
       items.push({
         id: `${mainId}-2y`,
-        period: currentPeriodLabel,
+        period: targetPeriod,
         minute: evMin,
         second: evSec,
         team: side,
@@ -644,15 +652,40 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
       });
       toast.warning(`${player} 本场累计第 2 张黄牌，已自动追加「两黄变一红」`);
     } else {
+      const evTimeLabel = formatEventTime(mainEvent);
       toast.success(
         `${player ?? (side === "home" ? match.home : match.away)} · ${formatMatchEventLabel(
           mainEvent
-        )}${phase !== "pre" ? ` (${formatDurationMMSS(clockSec)})` : ""}`
+        )}${evTimeLabel ? ` (${evTimeLabel})` : ""}`
       );
     }
 
     appendEvents(items);
     setEventSheet(null);
+  };
+
+  const handleBenchSubIn = (outLabel?: string) => {
+    if (!benchSubInSheet || !match) return;
+    const { side, inPlayer } = benchSubInSheet;
+    const min = Math.floor(clockSec / 60);
+    const sec = clockSec % 60;
+    const subEvent: MatchEventItem = {
+      id: `ev-sub-${Date.now()}`,
+      period: currentPeriodLabel,
+      minute: phase === "pre" ? 0 : min,
+      second: phase === "pre" ? 0 : sec,
+      team: side,
+      player: outLabel,
+      playerIn: inPlayer,
+      type: "sub",
+    };
+    appendEvents([subEvent]);
+    toast.success(
+      outLabel
+        ? `⇄ ${outLabel} 下 · ${inPlayer} 上（${formatDurationMMSS(clockSec)}）`
+        : `↑ ${inPlayer} 替补上场（${formatDurationMMSS(clockSec)}）`
+    );
+    setBenchSubInSheet(null);
   };
 
   const handleCompleteSwap = (side: "home" | "away", inLabel: string) => {
@@ -782,6 +815,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     setPeriodIdx(0);
     setClockSec(0);
     setHalftimeDraft({ home: null, away: null });
+    setClockAdjustOpen(false);
     setResetClockConfirmOpen(false);
     toast.info("计时器已归零");
   };
@@ -789,6 +823,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
   const handleStopwatchReset = () => {
     if (clockSec === 0 && phase === "pre") return;
     if (events.length > 0) {
+      setClockAdjustOpen(false);
       setResetClockConfirmOpen(true);
       return;
     }
@@ -985,7 +1020,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
           (isPersonalGoalEvent(e) || e.type === "yellow" || e.type === "red")
       );
 
-      const numBadge = (
+      const numBadge = isOnField ? (
         <span
           className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[10.5px] font-bold"
           style={{
@@ -994,6 +1029,10 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
             border: `1.5px solid ${jersey.borderHex}`,
           }}
         >
+          {s.number}
+        </span>
+      ) : (
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--m-border)] bg-[var(--m-canvas)] font-mono text-[10.5px] font-semibold text-[var(--m-fg-muted)]">
           {s.number}
         </span>
       );
@@ -1074,7 +1113,11 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
               setSwapState(null);
               return;
             }
-            setEventSheet({ side, player: label, isOnField });
+            if (!isOnField) {
+              setBenchSubInSheet({ side, inPlayer: label });
+              return;
+            }
+            openEventSheet({ side, player: label, isOnField: true });
           }}
           className={`flex cursor-pointer items-center justify-between gap-1.5 px-2 py-2 transition-colors active:bg-[var(--m-subtle)] ${
             isSwapSource
@@ -1145,7 +1188,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
             {resultType === "normal" && (
               <button
                 type="button"
-                onClick={() => setEventSheet({ side, isOnField: true })}
+                onClick={() => openEventSheet({ side, isOnField: true })}
                 className="rounded-lg border border-[var(--m-border)] bg-[var(--m-canvas)] px-2 py-1 text-[10px] font-medium text-[var(--m-fg)]"
               >
                 + 记球队事件
@@ -1180,12 +1223,9 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
   const latestEvent = events.length > 0 ? events[events.length - 1] : null;
   const latestEventTime = latestEvent ? formatEventTime(latestEvent) : undefined;
 
-  // iPhone 秒表左右按钮文案与状态
+  // 计时器左右按钮文案与状态（左键固定「切节」，归零收纳在时间弹窗中）
   const isFinalPeriod = periodIdx >= periods - 1;
-  const stopwatchLeftIsSplit = phase === "live" && timerRunning;
-  const stopwatchLeftDisabled = stopwatchLeftIsSplit
-    ? isFinalPeriod
-    : clockSec === 0 && phase === "pre";
+  const splitPeriodDisabled = phase !== "live" || isFinalPeriod;
   const stopwatchRightLabel =
     phase === "pre"
       ? "开始"
@@ -1246,9 +1286,13 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
       footer={
         executable ? (
           <div className="space-y-2">
-            {/* 最新事件确认条 + 1 秒撤销 + 拉起时间线 */}
+            {/* 最新事件只读播报条（整条可点进时间线回看/撤销/纠错，防误触） */}
             {resultType === "normal" && (
-              <div className="flex items-center justify-between gap-2 rounded-lg bg-[var(--m-subtle)] px-2.5 py-1.5 text-[10.5px]">
+              <button
+                type="button"
+                onClick={() => setTimelineSheetOpen(true)}
+                className="flex w-full items-center justify-between gap-2 rounded-lg bg-[var(--m-subtle)] px-2.5 py-1.5 text-left text-[10.5px] transition-colors active:bg-[var(--m-border-subtle)]"
+              >
                 {latestEvent ? (
                   <>
                     <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -1262,38 +1306,21 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                             )}`}
                       </span>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleUndo}
-                        className="font-semibold text-rose-500"
-                      >
-                        撤销
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTimelineSheetOpen(true)}
-                        className="font-semibold text-[var(--m-brand-text)]"
-                      >
-                        记录→
-                      </button>
-                    </div>
+                    <span className="shrink-0 font-semibold text-[var(--m-brand-text)]">
+                      共 {events.length} 条 ›
+                    </span>
                   </>
                 ) : (
                   <>
                     <span className="truncate text-[var(--m-fg-muted)]">
-                      点击左右名单球员直接录入事件
+                      点击左右名单球员直接记录事件或换人
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setEventSheet({ side: "home", isOnField: true })}
-                      className="shrink-0 font-semibold text-[var(--m-brand-text)]"
-                    >
-                      + 球队事件
-                    </button>
+                    <span className="shrink-0 font-semibold text-[var(--m-brand-text)]">
+                      记录 0 ›
+                    </span>
                   </>
                 )}
-              </div>
+              </button>
             )}
 
             <div className="grid grid-cols-2 gap-2">
@@ -1511,20 +1538,17 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                   </div>
                 )}
 
-              {/* iPhone 秒表式双键计时条（左：切节/归零 | 中：场节+时钟 | 右：开始/暂停/继续/开球） */}
+              {/* 计时条（左：切节 | 中：场节+时钟，点击可调时或归零 | 右：开始/暂停/继续/开球） */}
               {resultType === "normal" && (
                 <div className="mt-2.5 grid grid-cols-[68px_1fr_68px] items-center gap-2 border-t border-[var(--m-border-subtle)] pt-2">
                   <button
                     type="button"
-                    disabled={stopwatchLeftDisabled}
-                    onClick={stopwatchLeftIsSplit ? handleSplitPeriod : handleStopwatchReset}
-                    className={`h-7 rounded-full border text-[11px] font-semibold transition-colors disabled:opacity-35 ${
-                      stopwatchLeftIsSplit
-                        ? "border-[var(--m-border)] bg-[var(--m-subtle)] text-[var(--m-fg)]"
-                        : "border-rose-400/50 bg-rose-500/10 text-rose-500"
-                    }`}
+                    disabled={splitPeriodDisabled}
+                    onClick={handleSplitPeriod}
+                    title={isFinalPeriod ? "已到最后一节" : "结束本节并进入节间休息"}
+                    className="h-7 rounded-full border border-[var(--m-border)] bg-[var(--m-subtle)] text-[11px] font-semibold text-[var(--m-fg)] transition-colors disabled:opacity-35"
                   >
-                    {stopwatchLeftIsSplit ? "切节" : "归零"}
+                    切节
                   </button>
 
                   <button
@@ -1582,15 +1606,13 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
         )
       )}
 
-      {/* 抽屉 1：快捷事件录入（含 10 类标准事件 + 换下 + MVP） */}
+      {/* 抽屉 1：快捷事件录入（含场节/时间可编辑补录 + 10 类标准事件 + 换下 + MVP） */}
       <MobileBottomSheet
         open={Boolean(eventSheet)}
         onClose={() => setEventSheet(null)}
         title={
           eventSheet && match
-            ? `${eventSheet.player ?? `${eventSheet.side === "home" ? match.home : match.away}（球队）`} · ${currentPeriodLabel} ${
-                phase === "pre" ? "" : formatDurationMMSS(clockSec)
-              }`
+            ? `${eventSheet.player ?? `${eventSheet.side === "home" ? match.home : match.away}（球队）`} · 记录事件`
             : "添加事件"
         }
       >
@@ -1615,16 +1637,50 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
               </div>
             )}
 
-            {eventSheet.player && !eventSheet.isOnField && phase === "live" && (
-              <label className="flex items-center gap-2 rounded-lg border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] px-2.5 py-2 text-[11px] text-[var(--m-amber-text)]">
+            {/* 场节与时间设置（默认随计时器，支持自由调整以补录过往事件） */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--m-border-subtle)] bg-[var(--m-subtle)] px-2.5 py-2">
+              <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-[var(--m-border-subtle)] bg-[var(--m-canvas)] p-0.5">
+                {periodOptions.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setEventPeriod(p)}
+                    className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                      eventPeriod === p
+                        ? "bg-[var(--m-brand)] text-[var(--m-brand-fg)]"
+                        : "text-[var(--m-fg-muted)]"
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+
+              <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--m-border)] bg-[var(--m-canvas)] px-2 py-1 focus-within:border-[var(--m-brand)]">
+                <Clock className="mr-1 h-3 w-3 shrink-0 text-[var(--m-fg-muted)]" />
                 <input
-                  type="checkbox"
-                  checked={autoSubInOnEvent}
-                  onChange={(e) => setAutoSubInOnEvent(e.target.checked)}
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={3}
+                  aria-label="事件分钟"
+                  placeholder="00"
+                  value={eventMinute}
+                  onChange={(e) => setEventMinute(e.target.value.replace(/\D/g, "").slice(0, 3))}
+                  className="w-6 bg-transparent text-center font-mono text-[12px] font-bold tabular-nums text-[var(--m-fg)] outline-none placeholder:text-[var(--m-fg-muted)]/50"
                 />
-                <span>该球员在替补席，录事件时自动记为从此刻上场</span>
-              </label>
-            )}
+                <span className="font-mono text-[11.5px] font-bold text-[var(--m-fg-muted)]">:</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={2}
+                  aria-label="事件秒数"
+                  placeholder="00"
+                  value={eventSecond}
+                  onChange={(e) => setEventSecond(e.target.value.replace(/\D/g, "").slice(0, 2))}
+                  className="w-6 bg-transparent text-center font-mono text-[12px] font-bold tabular-nums text-[var(--m-fg)] outline-none placeholder:text-[var(--m-fg-muted)]/50"
+                />
+              </div>
+            </div>
 
             <div>
               <div className="mb-1.5 text-[10.5px] font-medium text-[var(--m-fg-muted)]">
@@ -1712,7 +1768,81 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
         )}
       </MobileBottomSheet>
 
-      {/* 抽屉 2：PC 同款双向时间线（可回看与原地纠错） */}
+      {/* 抽屉 1B：替补球员极简换上（点击替补球员只允许触发换上流程） */}
+      <MobileBottomSheet
+        open={Boolean(benchSubInSheet)}
+        onClose={() => setBenchSubInSheet(null)}
+        title={benchSubInSheet ? `换 ${benchSubInSheet.inPlayer} 上场` : "替补换上"}
+      >
+        {benchSubInSheet &&
+          match &&
+          (() => {
+            const { side } = benchSubInSheet;
+            const roster = side === "home" ? homeRoster : awayRoster;
+            const jersey = side === "home" ? homeJerseyMeta : awayJerseyMeta;
+            const onFieldSet = getEffectiveOnField(side);
+            const onFieldStudents = roster.filter((s) => onFieldSet.has(playerLabel(s)));
+            return (
+              <div className="space-y-3">
+                <div className="rounded-lg bg-[var(--m-subtle)] px-2.5 py-2 text-[11px] text-[var(--m-fg-muted)]">
+                  请选择要换下的本队场上球员（点选即在{" "}
+                  <span className="font-mono font-semibold text-[var(--m-fg)]">
+                    {currentPeriodLabel} {formatDurationMMSS(clockSec)}
+                  </span>{" "}
+                  完成换人）；若需为该球员记录进球或吃牌，请先换其上场。
+                </div>
+
+                {onFieldStudents.length > 0 ? (
+                  <div className="divide-y divide-[var(--m-border-subtle)] overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-canvas)]">
+                    {onFieldStudents.map((s) => {
+                      const outLabel = playerLabel(s);
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => handleBenchSubIn(outLabel)}
+                          className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors active:bg-[var(--m-subtle)]"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span
+                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[10.5px] font-bold"
+                              style={{
+                                backgroundColor: jersey.hex,
+                                color: jersey.textHex,
+                                border: `1.5px solid ${jersey.borderHex}`,
+                              }}
+                            >
+                              {s.number}
+                            </span>
+                            <span className="truncate text-[12.5px] font-medium text-[var(--m-fg)]">
+                              {s.name}
+                            </span>
+                          </div>
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--m-amber-text)]">
+                            <ArrowLeftRight className="h-3 w-3" />
+                            换下
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                {onFieldStudents.length < expectedStarters && (
+                  <button
+                    type="button"
+                    onClick={() => handleBenchSubIn(undefined)}
+                    className="w-full rounded-xl bg-[var(--m-brand)] py-2.5 text-[12px] font-semibold text-[var(--m-brand-fg)]"
+                  >
+                    直接替补上场（当前场上未满 {expectedStarters} 人）
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+      </MobileBottomSheet>
+
+      {/* 抽屉 2：PC 同款双向时间线（仅用于回看、撤销恢复与原地纠错） */}
       <MobileBottomSheet
         open={timelineSheetOpen}
         onClose={() => {
@@ -1744,24 +1874,12 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                   恢复
                 </button>
               </div>
-              {resultType === "normal" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTimelineSheetOpen(false);
-                    setEventSheet({ side: "home", isOnField: true });
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md bg-[var(--m-brand)] px-2.5 py-1 text-[10.5px] font-semibold text-[var(--m-brand-fg)]"
-                >
-                  <Plus className="h-3 w-3" />
-                  补录球队事件
-                </button>
-              )}
+              <span className="text-[10px] text-[var(--m-fg-muted)]">点 ✎ 纠错 · 🗑 删除</span>
             </div>
 
             {timelineGroups.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--m-border)] py-8 text-center text-[11.5px] text-[var(--m-fg-muted)]">
-                暂无事件记录，点左右花名册球员或上方「+ 补录」即可生成双向时间线
+                暂无事件记录，点击左右花名册球员即可录入
               </div>
             ) : (
               <div className="space-y-4">
@@ -2389,6 +2507,17 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                 </button>
               ))}
             </div>
+          </div>
+          <div className="border-t border-[var(--m-border-subtle)] pt-3">
+            <button
+              type="button"
+              disabled={clockSec === 0 && phase === "pre"}
+              onClick={handleStopwatchReset}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-400/50 bg-rose-500/10 py-2.5 text-[12px] font-semibold text-rose-500 disabled:opacity-40"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              归零计时器（回到未开赛 00:00）
+            </button>
           </div>
         </div>
       </MobileBottomSheet>
