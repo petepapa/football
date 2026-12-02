@@ -26,7 +26,8 @@ export type MatchEventType =
   | "corner"
   | "foul"
   | "yellow"
-  | "red";
+  | "red"
+  | "sub";
 
 export type JerseyColorKey =
   | "red"
@@ -127,8 +128,10 @@ export interface MatchEventItem {
   /** 选填秒（0~59），允许后期补填 */
   second?: number;
   team: "home" | "away";
-  /** 选填球员，球队级事件可免选人先归属球队 */
+  /** 选填球员，球队级事件可免选人先归属球队；换人事件时为下场球员 */
   player?: string;
+  /** 换人事件（type === "sub"）的上场球员 */
+  playerIn?: string;
   type: MatchEventType;
   /** 补充备注（如 两黄变一红） */
   note?: string;
@@ -196,7 +199,105 @@ export function formatMatchEventLabel(ev: MatchEventItem): string {
       return "黄牌";
     case "red":
       return "红牌";
+    case "sub":
+      return "换人";
   }
+}
+
+export function getExpectedStartersCount(format?: string): number {
+  const m = format?.match(/(\d+)/);
+  if (m) {
+    const n = Number(m[1]);
+    if (n >= 3 && n <= 11) return n;
+  }
+  return 5;
+}
+
+export function formatDurationMMSS(totalSeconds: number): string {
+  const safe = Math.max(0, Math.round(totalSeconds));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function resolvePeriodIndex(period: string, periods: number): number {
+  if (period === "上半场") return 0;
+  if (period === "下半场") return 1;
+  if (period === "加时") return periods;
+  const matched = period.match(/第(\d+)节/);
+  if (matched) return Math.max(0, Number(matched[1]) - 1);
+  return 0;
+}
+
+/** 根据首发名单与换人/红牌时间线自动计算每位学生的实际出场时长（支持重复上下场） */
+export function computePlayerPlayingTimes(params: {
+  side: "home" | "away";
+  starters: string[];
+  events: MatchEventItem[];
+  periods: number;
+  periodMinutes: number;
+  currentElapsedSeconds?: number;
+}): { onField: Set<string>; secondsMap: Record<string, number> } {
+  const { side, starters, events, periods, periodMinutes, currentElapsedSeconds } = params;
+  const periodSec = Math.max(1, periodMinutes || 15) * 60;
+  const fullSec = Math.max(1, periods || 2) * periodSec;
+  const endSec =
+    currentElapsedSeconds !== undefined ? Math.max(0, currentElapsedSeconds) : fullSec;
+
+  const enteredAt = new Map<string, number>();
+  const secondsMap: Record<string, number> = {};
+  starters.forEach((p) => {
+    enteredAt.set(p, 0);
+    secondsMap[p] = 0;
+  });
+
+  const relevant = events
+    .filter((ev) => ev.team === side && (ev.type === "sub" || ev.type === "red"))
+    .map((ev, idx) => {
+      const pIdx = resolvePeriodIndex(ev.period, periods || 2);
+      const baseSec = pIdx * periodSec;
+      let absSec: number;
+      if (ev.minute !== undefined || ev.second !== undefined) {
+        const raw = (ev.minute ?? 0) * 60 + (ev.second ?? 0);
+        // 兼容累计时间（如 18:00）与单节相对时间（如下半场 03:00）
+        absSec = pIdx > 0 && raw < baseSec ? baseSec + raw : raw;
+      } else {
+        // 未填具体时间：中场/节间换人默认按该节开球时刻，否则按该节中点估算
+        absSec = pIdx > 0 ? baseSec : Math.round(periodSec * 0.5);
+      }
+      return { ev, absSec: Math.min(endSec, Math.max(0, absSec)), idx };
+    })
+    .filter((item) => item.absSec <= endSec)
+    .sort((a, b) => a.absSec - b.absSec || a.idx - b.idx);
+
+  relevant.forEach(({ ev, absSec }) => {
+    if (ev.type === "sub") {
+      if (ev.player && enteredAt.has(ev.player)) {
+        const startT = enteredAt.get(ev.player)!;
+        secondsMap[ev.player] = (secondsMap[ev.player] ?? 0) + Math.max(0, absSec - startT);
+        enteredAt.delete(ev.player);
+      }
+      if (ev.playerIn && !enteredAt.has(ev.playerIn)) {
+        enteredAt.set(ev.playerIn, absSec);
+        if (secondsMap[ev.playerIn] === undefined) secondsMap[ev.playerIn] = 0;
+      }
+    } else if (ev.type === "red") {
+      if (ev.player && enteredAt.has(ev.player)) {
+        const startT = enteredAt.get(ev.player)!;
+        secondsMap[ev.player] = (secondsMap[ev.player] ?? 0) + Math.max(0, absSec - startT);
+        enteredAt.delete(ev.player);
+      }
+    }
+  });
+
+  enteredAt.forEach((startT, player) => {
+    secondsMap[player] = (secondsMap[player] ?? 0) + Math.max(0, endSec - startT);
+  });
+
+  return {
+    onField: new Set(enteredAt.keys()),
+    secondsMap,
+  };
 }
 
 export function getMatchPeriodOptions(periods: number, hasExtraTime = false): string[] {
@@ -217,6 +318,9 @@ export interface MatchExecutionRecord {
   /** 主客队球衣/分队背心颜色（默认主红客蓝） */
   homeJersey?: JerseyColorKey;
   awayJersey?: JerseyColorKey;
+  /** 主客队首发名单（球员标签如 "7号 张三"，用于计算精确出场时长） */
+  homeStarters?: string[];
+  awayStarters?: string[];
   homeScore?: number;
   awayScore?: number;
   /** 淘汰赛点球大战比分（常规时间打平时使用） */
@@ -1148,6 +1252,25 @@ export function updateMatchJerseys(
   emit();
 }
 
+export function updateMatchStarters(
+  matchId: string,
+  side: "home" | "away",
+  starters: string[]
+) {
+  const prev = getMatchExecution(matchId);
+  state = {
+    ...state,
+    matchRecords: {
+      ...state.matchRecords,
+      [matchId]: {
+        ...prev,
+        ...(side === "home" ? { homeStarters: starters } : { awayStarters: starters }),
+      },
+    },
+  };
+  emit();
+}
+
 export function toggleMatchCheckIn(matchId: string, checkedIn: boolean) {
   const prev = getMatchExecution(matchId);
   const time = nowLabel();
@@ -1179,6 +1302,8 @@ export function submitMatchResult(
     forfeitSide?: "home" | "away";
     homeJersey?: JerseyColorKey;
     awayJersey?: JerseyColorKey;
+    homeStarters?: string[];
+    awayStarters?: string[];
     homeScore: number;
     awayScore: number;
     penaltyHome?: number;
@@ -1218,6 +1343,8 @@ export function submitMatchResult(
         forfeitSide: payload.resultType === "forfeit" ? payload.forfeitSide : undefined,
         homeJersey: payload.homeJersey ?? prev.homeJersey ?? "red",
         awayJersey: payload.awayJersey ?? prev.awayJersey ?? "blue",
+        homeStarters: payload.homeStarters ?? prev.homeStarters,
+        awayStarters: payload.awayStarters ?? prev.awayStarters,
         homeScore: payload.homeScore,
         awayScore: payload.awayScore,
         penaltyHome: payload.penaltyHome,
@@ -1232,6 +1359,67 @@ export function submitMatchResult(
     },
   };
   emit();
+}
+
+export function resetMatchExecution(
+  matchId: string,
+  reason: string
+): { ok: boolean; error?: string } {
+  const target = getMergedMatches().find((m) => m.id === matchId);
+  if (!target) return { ok: false, error: "未找到对应比赛场次" };
+
+  if (state.closedDisciplineIds.includes(target.disciplineId)) {
+    return { ok: false, error: "该设项已结项封榜，禁止撤回完赛记录" };
+  }
+
+  // 校验是否存在引用本场胜者/负者且已完赛的下游淘汰赛
+  const refPrefix = `场${target.code}`;
+  const finishedDownstream = initialMatches.find(
+    (m) =>
+      m.disciplineId === target.disciplineId &&
+      m.id !== target.id &&
+      (m.home.includes(refPrefix) || m.away.includes(refPrefix)) &&
+      getMatchExecution(m.id).state === "FINISHED"
+  );
+  if (finishedDownstream) {
+    return {
+      ok: false,
+      error: `下游场次（场${finishedDownstream.code}）已完赛，无法撤回本场赛果`,
+    };
+  }
+
+  const prev = getMatchExecution(matchId);
+  const time = nowLabel();
+  state = {
+    ...state,
+    matchRecords: {
+      ...state.matchRecords,
+      [matchId]: {
+        ...prev,
+        state: "NOT_STARTED",
+        resultType: "normal",
+        forfeitSide: undefined,
+        homeScore: undefined,
+        awayScore: undefined,
+        penaltyHome: undefined,
+        penaltyAway: undefined,
+        mvp: undefined,
+        events: [],
+        submittedBy: undefined,
+        submittedAt: undefined,
+        logs: [
+          {
+            time,
+            who: "王老师（管理员）",
+            text: `撤回完赛并清空本场记录，原因：${reason.trim() || "需重新录入"}`,
+          },
+          ...prev.logs,
+        ],
+      },
+    },
+  };
+  emit();
+  return { ok: true };
 }
 
 export function closeDisciplineAwards(disciplineId: string): { ok: boolean; unfinishedCount: number } {

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowRight, Plus, Search, Star, UserPlus } from "lucide-react";
+import { ArrowRight, Plus, Search, Star } from "lucide-react";
 import { DisciplineSwitcher } from "@/components/layout/DisciplineSwitcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,13 +15,10 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  addSubTeamForEntry,
   registerEntries,
   toggleEntrySeed,
-  updateDiscipline,
   usePrototypeState,
 } from "@/lib/prototypeStore";
 import { toast } from "@/lib/toast";
@@ -70,7 +67,6 @@ export function EntriesPage() {
 
   const locked = allDisciplineEntries.filter((e) => e.rosterStatus === "locked").length;
   const seedsCount = allDisciplineEntries.filter((e) => e.seed).length;
-  const allowMulti = Boolean(currentDiscipline.allowMulti);
 
   const classOptions = React.useMemo(
     () => candidateClassesForGrades(currentDiscipline.grades),
@@ -111,7 +107,7 @@ export function EntriesPage() {
         value={currentDiscipline.id}
         onChange={(id) => {
           setDisciplineId(id);
-          navigate(`/entries/${id}`);
+          navigate(`/football/entries/${id}`);
         }}
         hint="请逐个设项确认参赛班级、领队与种子队"
         badgeFor={(id) => {
@@ -123,7 +119,7 @@ export function EntriesPage() {
           };
         }}
         rightExtra={
-          <Button size="sm" variant="outline" onClick={() => navigate(`/stages/${currentDiscipline.id}`)}>
+          <Button size="sm" variant="outline" onClick={() => navigate(`/football/stages/${currentDiscipline.id}`)}>
             去编排
             <ArrowRight className="h-3.5 w-3.5" />
           </Button>
@@ -164,16 +160,6 @@ export function EntriesPage() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <label className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-[11.5px]">
-                <span className="text-muted-foreground">一班多队</span>
-                <Switch
-                  checked={allowMulti}
-                  onCheckedChange={(checked) => {
-                    updateDiscipline(currentDiscipline.id, { allowMulti: checked });
-                    toast.info(checked ? "已开启一班多队，可点击行内「加队」生成 B 队" : "已关闭一班多队");
-                  }}
-                />
-              </label>
               <Button size="sm" onClick={openRegisterDialog}>
                 <Plus className="h-3.5 w-3.5" />
                 添加球队
@@ -245,30 +231,13 @@ export function EntriesPage() {
                       </Badge>
                     </TableCell>
                     <TableCell className="text-right">
-                      <div className="inline-flex items-center gap-1">
-                        {allowMulti && e.teamNo === 1 && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              const created = addSubTeamForEntry(e.id);
-                              if (created) {
-                                toast.success(`已为 ${e.className} 生成「${created.shortName}」`);
-                              }
-                            }}
-                          >
-                            <UserPlus className="h-3.5 w-3.5" />
-                            加队
-                          </Button>
-                        )}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => navigate(`/registration?entry=${e.id}`)}
-                        >
-                          报名名单
-                        </Button>
-                      </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => navigate(`/football/registration?entry=${e.id}`)}
+                      >
+                        报名名单
+                      </Button>
                     </TableCell>
                   </TableRow>
                 ))}

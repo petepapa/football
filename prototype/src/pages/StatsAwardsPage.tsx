@@ -232,7 +232,7 @@ export function StatsAwardsPage() {
             size="sm"
             variant="outline"
             className="gap-1.5"
-            onClick={() => navigate(`/awards?discipline=${currentDiscipline.id}`)}
+            onClick={() => navigate(`/football/awards?discipline=${currentDiscipline.id}`)}
           >
             <Award className="h-3.5 w-3.5 text-primary" />
             前往表彰发布
@@ -288,7 +288,7 @@ export function StatsAwardsPage() {
               size="sm"
               variant="ghost"
               className="h-7 px-2 text-[11.5px] text-primary"
-              onClick={() => navigate(`/bracket/${currentDiscipline.id}`)}
+              onClick={() => navigate(`/football/bracket/${currentDiscipline.id}`)}
             >
               <Network className="h-3.5 w-3.5" />
               查看对阵图

@@ -995,7 +995,7 @@ export function RegistrationPage() {
 
           <div className="max-h-[420px] overflow-auto rounded-lg border bg-card p-5 text-[12px]">
             <div className="border-b pb-3 text-center">
-              <div className="text-[15px] font-bold">汉峪小学第四届「校长杯」班级足球联赛 · 球队报名表</div>
+              <div className="text-[15px] font-bold">第四届校长杯联赛 · 球队报名表</div>
               <div className="mt-1 text-[11px] text-muted-foreground">
                 设项：{selectedDiscipline.name} · 参赛球队：{entry?.className}（简称：{entry?.shortName}）
               </div>

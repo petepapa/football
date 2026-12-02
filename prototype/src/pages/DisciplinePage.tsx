@@ -59,7 +59,6 @@ export function DisciplinePage() {
   const [grades, setGrades] = React.useState<string[]>(current.grades);
   const [gender, setGender] = React.useState<"男子" | "女子" | "混合">(current.gender);
   const [format, setFormat] = React.useState(current.format);
-  const [allowMulti, setAllowMulti] = React.useState(Boolean(current.allowMulti));
   const [name, setName] = React.useState(current.name);
   const [minTeams, setMinTeams] = React.useState(String(current.minTeams ?? 4));
   const [maxTeams, setMaxTeams] = React.useState(String(current.maxTeams ?? 12));
@@ -69,7 +68,6 @@ export function DisciplinePage() {
     setGrades(current.grades);
     setGender(current.gender);
     setFormat(current.format);
-    setAllowMulti(Boolean(current.allowMulti));
     setName(current.name);
     setMinTeams(String(current.minTeams ?? 4));
     setMaxTeams(String(current.maxTeams ?? 12));
@@ -126,7 +124,6 @@ export function DisciplinePage() {
       grades,
       gender,
       format,
-      allowMulti,
       minTeams: minTeams.trim() ? Number(minTeams) : undefined,
       maxTeams: maxTeams.trim() ? Number(maxTeams) : undefined,
       rules,
@@ -144,7 +141,7 @@ export function DisciplinePage() {
     <div className="grid gap-5">
       <DisciplineSwitcher
         value={current.id}
-        onChange={(id) => navigate(`/discipline/${id}`)}
+        onChange={(id) => navigate(`/football/discipline/${id}`)}
         hint="每个设项独立配置年级、人制与结构化竞赛规则，供编排、排期与执裁直接调用"
         badgeFor={(id) => {
           const d = disciplines.find((x) => x.id === id);
@@ -157,7 +154,7 @@ export function DisciplinePage() {
         }}
         rightExtra={
           <>
-            <Button size="sm" variant="outline" onClick={() => navigate("/competitions")}>
+            <Button size="sm" variant="outline" onClick={() => navigate("/football/competitions")}>
               返回设项列表
             </Button>
             <Button size="sm" onClick={() => saveConfig()}>
@@ -243,14 +240,6 @@ export function DisciplinePage() {
             <CardContent className="grid gap-5">
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-1.5">
-                  <Label>报名开始</Label>
-                  <Input defaultValue="2026-11-16 08:00" />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label>报名截止</Label>
-                  <Input defaultValue="2026-11-22 20:00" />
-                </div>
-                <div className="grid gap-1.5">
                   <Label>单队人数下限</Label>
                   <Input inputMode="numeric" defaultValue="6" />
                 </div>
@@ -276,23 +265,6 @@ export function DisciplinePage() {
                     placeholder="如：12"
                   />
                 </div>
-              </div>
-
-              <div className="flex items-start justify-between rounded-lg border px-3.5 py-3">
-                <div>
-                  <div className="text-[12.5px] font-medium">允许多队</div>
-                  <div className="mt-0.5 text-[11px] text-muted-foreground">
-                    开启后在「参赛球队」页可为同一班级添加 B 队 / C 队，队标自动递增。默认关闭。
-                  </div>
-                </div>
-                <Switch
-                  checked={allowMulti}
-                  onCheckedChange={(checked) => {
-                    setAllowMulti(checked);
-                    updateDiscipline(current.id, { allowMulti: checked });
-                    toast.info(checked ? "已开启一班多队，可在参赛球队页为班级加队" : "已关闭一班多队");
-                  }}
-                />
               </div>
             </CardContent>
           </Card>
@@ -821,10 +793,10 @@ export function DisciplinePage() {
               <div className="rounded-lg bg-muted/60 px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
                 当前阶段配置：{current.stages}。参数化规则将按阶段赛制自动生效，已开赛阶段不受修改影响。
               </div>
-              <Button className="w-full" onClick={() => saveConfig(`/entries/${current.id}`)}>
+              <Button className="w-full" onClick={() => saveConfig(`/football/entries/${current.id}`)}>
                 保存并去确认参赛球队
               </Button>
-              <Button variant="outline" className="w-full" onClick={() => saveConfig(`/stages/${current.id}`)}>
+              <Button variant="outline" className="w-full" onClick={() => saveConfig(`/football/stages/${current.id}`)}>
                 保存并前往阶段与编排
               </Button>
             </CardContent>
@@ -847,10 +819,6 @@ export function DisciplinePage() {
                 <span className="text-[12px]">
                   {dLocked} / {dEntries.length}
                 </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[12px] text-muted-foreground">一班多队</span>
-                <Badge variant={allowMulti ? "info" : "muted"}>{allowMulti ? "已开启" : "已关闭"}</Badge>
               </div>
             </CardContent>
           </Card>

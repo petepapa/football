@@ -190,7 +190,7 @@ export function HandbookPage() {
                       2026 年秋季校园足球赛季 · {level === "season" ? "赛季总秩序册" : "设项秩序册"}
                     </div>
                     <div className="mt-1.5 text-[16px] font-semibold leading-snug">
-                      第四届「校长杯」班级足球联赛
+                      第四届校长杯联赛
                     </div>
                     <div className="mt-1 text-[12px] text-emerald-100/90">
                       {level === "season"

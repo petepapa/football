@@ -34,6 +34,7 @@ interface PhoneViewportProps {
   onBack?: () => void;
   rightAction?: React.ReactNode;
   activeTab?: AppTabKey;
+  tabs?: { key: string; label: string; icon: React.ElementType; screenId: string }[];
   onNavigate?: (targetScreenId: string, transition: TransitionType) => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
@@ -41,7 +42,7 @@ interface PhoneViewportProps {
   bodyClassName?: string;
 }
 
-const APP_TABS: { key: AppTabKey; label: string; icon: React.ElementType; screenId: string }[] = [
+const DEFAULT_APP_TABS: { key: string; label: string; icon: React.ElementType; screenId: string }[] = [
   { key: "home", label: "首页", icon: Home, screenId: "F-01" },
   { key: "matches", label: "比赛", icon: CalendarDays, screenId: "F-02" },
   { key: "data", label: "数据", icon: BarChart3, screenId: "F-03" },
@@ -56,6 +57,7 @@ export function PhoneViewport({
   onBack,
   rightAction,
   activeTab,
+  tabs = DEFAULT_APP_TABS,
   onNavigate,
   children,
   footer,
@@ -179,10 +181,10 @@ export function PhoneViewport({
         </div>
       )}
 
-      {/* 稳态 APP 底部 4 Tab：首页 / 比赛 / 数据 / 管理 */}
+      {/* 稳态 APP 底部 4 Tab */}
       {platform === "app" && activeTab && (
         <div className="grid shrink-0 grid-cols-4 border-t border-[var(--m-border)] bg-[var(--m-elevated)] pb-2.5 pt-1.5">
-          {APP_TABS.map((tab) => {
+          {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.key;
             return (

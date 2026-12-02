@@ -122,7 +122,7 @@ export function SeasonPage() {
               已预设默认场地与时段，排赛程前可前往独立的「场地与时段」页细化管理。
             </p>
           </div>
-          <Button size="sm" variant="outline" onClick={() => navigate("/resources")}>
+          <Button size="sm" variant="outline" onClick={() => navigate("/football/resources")}>
             管理场地与时段
             <ArrowRight className="h-3.5 w-3.5" />
           </Button>

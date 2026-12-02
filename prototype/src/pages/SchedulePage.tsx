@@ -890,7 +890,7 @@ export function SchedulePage() {
           <Card className="surface">
             <CardHeader className="flex-row items-center justify-between pb-3">
               <CardTitle className="text-[13.5px]">当前引用场地与时段</CardTitle>
-              <Button size="sm" variant="ghost" className="h-7 px-2 text-[11.5px] text-primary" onClick={() => navigate("/resources")}>
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-[11.5px] text-primary" onClick={() => navigate("/football/resources")}>
                 去调整
                 <ArrowRight className="h-3 w-3" />
               </Button>
@@ -1093,7 +1093,7 @@ export function SchedulePage() {
                       variant="outline"
                       onClick={() => {
                         setAutoOpen(false);
-                        navigate("/resources");
+                        navigate("/football/resources");
                       }}
                     >
                       去补充场地/时段

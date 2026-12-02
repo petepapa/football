@@ -85,7 +85,7 @@ export interface StageItem {
 }
 
 export const season = {
-  name: "2026 年秋季校园足球赛季",
+  name: "第四届校长杯联赛",
   term: "2026-2027 学年第一学期",
   start: "2026-09-01",
   end: "2027-01-20",
@@ -110,7 +110,7 @@ export const blackouts = [
 
 export const competition = {
   id: "c1",
-  name: "汉峪小学第四届「校长杯」班级足球联赛",
+  name: "第四届校长杯联赛",
   scope: "三至六年级",
   host: "济南市汉峪小学",
   period: "2026-11-24 至 2026-12-04",
@@ -312,10 +312,10 @@ export const stages: StageItem[] = [
 ];
 
 export const matches: MatchItem[] = [
-  { id: "m1", disciplineId: "d2", stageId: "s1", stage: "资格赛", round: "资格赛", code: "1", home: "四7", away: "四8", date: "11-24", time: "11:20", venue: "东场地", status: "scheduled" },
-  { id: "m2", disciplineId: "d4", stageId: "s4", stage: "淘汰赛", round: "淘汰赛", code: "1", home: "签位 1", away: "签位 2", date: "11-24", time: "11:20", venue: "西场地", status: "scheduled" },
-  { id: "m3", disciplineId: "d4", stageId: "s4", stage: "淘汰赛", round: "淘汰赛", code: "2", home: "签位 3", away: "签位 4", date: "11-24", time: "16:50", venue: "东场地", status: "scheduled" },
-  { id: "m4", disciplineId: "d4", stageId: "s4", stage: "淘汰赛", round: "淘汰赛", code: "3", home: "签位 5", away: "签位 6", date: "11-24", time: "16:50", venue: "西场地", status: "scheduled" },
+  { id: "m1", disciplineId: "d2", stageId: "s1", stage: "资格赛", round: "第 1 轮", code: "1", home: "四7", away: "四8", date: "11-24", time: "11:20", venue: "东场地", status: "scheduled" },
+  { id: "m2", disciplineId: "d4", stageId: "s4", stage: "淘汰赛", round: "6 进 3", code: "1", home: "签位 1", away: "签位 2", date: "11-24", time: "11:20", venue: "西场地", status: "scheduled" },
+  { id: "m3", disciplineId: "d4", stageId: "s4", stage: "淘汰赛", round: "6 进 3", code: "2", home: "签位 3", away: "签位 4", date: "11-24", time: "16:50", venue: "东场地", status: "scheduled" },
+  { id: "m4", disciplineId: "d4", stageId: "s4", stage: "淘汰赛", round: "6 进 3", code: "3", home: "签位 5", away: "签位 6", date: "11-24", time: "16:50", venue: "西场地", status: "scheduled" },
   { id: "m5", disciplineId: "d2", stageId: "s6", stage: "淘汰赛", round: "8 进 4", code: "2", home: "四9", away: "四5", date: "11-25", time: "11:20", venue: "东场地", status: "scheduled" },
   { id: "m6", disciplineId: "d2", stageId: "s6", stage: "淘汰赛", round: "8 进 4", code: "3", home: "场1胜者", away: "四6", date: "11-25", time: "11:20", venue: "西场地", status: "placeholder" },
   { id: "m7", disciplineId: "d2", stageId: "s6", stage: "淘汰赛", round: "8 进 4", code: "4", home: "四4", away: "四3", date: "11-25", time: "16:50", venue: "东场地", status: "scheduled" },

@@ -6,23 +6,13 @@ export interface PageGuideContent {
 
 export const guides: Record<string, PageGuideContent> = {
   "/dashboard": {
-    title: "工作台",
+    title: "赛事概览",
     steps: [
-      "顶部四张客观指标实时汇总待排期、待录成绩、已完赛场次与名单锁定情况。",
-      "待处理事项由业务数据自动驱动，不包含人工总阶段开关。",
-      "右侧提供赛程排期、比赛与赛果、榜单与表彰、导出秩序册固定高频入口。",
-      "下方各设项独立展示已排、完赛与锁班进度，互不阻塞。",
+      "顶部赛事名片展示赛季基本信息、16:9 封面与共享场地/时段摘要，支持更换封面与编辑资料。",
+      "四张核心指标卡（设项 / 参赛 / 比赛 / 表彰）与 APP 端首页 1:1 镜像对齐，点击直达对应模块。",
+      "待处理事项由业务数据自动驱动，右侧提供常用快捷入口，下方各设项独立推进互不阻塞。",
     ],
-    notes: ["工作台逻辑与 APP 端首页 1:1 镜像对齐。"],
-  },
-  "/season": {
-    title: "赛事资料",
-    steps: [
-      "赛季是所有赛事与仪式的容器，先确认学期起止、主办学校与落款。",
-      "场地、可比赛时段与禁赛日系统已提供默认预设，建赛时无需繁琐配置。",
-      "需要调整场地、时段或禁赛日时，可在本页摘要处点击管理，或在「赛程排期」页右上角就地设置。",
-    ],
-    notes: ["资源池逻辑归属赛季、多设项共享，减少前期建赛负担。"],
+    notes: ["原「工作台」与「赛事资料」已合并为「赛事概览」，兼顾赛事配置与日常调度。"],
   },
   "/competitions": {
     title: "比赛设项",
@@ -38,9 +28,8 @@ export const guides: Record<string, PageGuideContent> = {
     title: "设项配置",
     steps: [
       "先选适用年级（可多选）、性别与人制，设项名称自动生成。",
-      "填写报名起止与单队人数上下限，作为报名审核依据。",
+      "填写单队人数与参赛队数上下限，作为报名审核与编排参考。",
       "竞赛规则可调整积分、同分排序、种子、点球决胜与弃权判分。",
-      "「允许多队」默认关闭，开启后同一班级可在「参赛球队」页增加 B 队。",
     ],
     notes: ["设项创建后队数为 0，需到「参赛球队」勾选班级生成。"],
   },
@@ -49,7 +38,7 @@ export const guides: Record<string, PageGuideContent> = {
     steps: [
       "选择设项后勾选平台班级，自动生成参赛球队（底层为参赛条目 Entry，不建独立球队库）。",
       "领队默认带出班主任，负责组织报名、确认名单与赛前带队；教练为校内选填项。",
-      "可直接在行内点选设置种子队，开启一班多队后可为同班一键加队。",
+      "可直接在行内点选设置种子队。",
       "参赛球队确定后即可直接进入编排与排期，不必等待名单提交。",
     ],
     notes: ["UI 称「参赛球队」贴近老师习惯，底层仍按班级派生以保持模型简洁。"],
@@ -152,23 +141,27 @@ export const guides: Record<string, PageGuideContent> = {
 };
 
 export const guideFor = (pathname: string): PageGuideContent => {
-  const key = Object.keys(guides).find((k) => pathname === k || pathname.startsWith(`${k}/`));
+  const normalized = pathname.startsWith("/football")
+    ? pathname.slice("/football".length) || "/dashboard"
+    : pathname;
+  const key = Object.keys(guides).find(
+    (k) => normalized === k || normalized.startsWith(`${k}/`)
+  );
   return key ? guides[key] : guides["/dashboard"];
 };
 
 export const prototypeNav = [
-  { group: "概览", path: "/dashboard", label: "工作台" },
-  { group: "赛事建项", path: "/season", label: "赛事资料" },
-  { group: "赛事建项", path: "/competitions", label: "比赛设项" },
-  { group: "赛事建项", path: "/discipline", label: "设项配置" },
-  { group: "赛事建项", path: "/entries", label: "参赛球队" },
-  { group: "编排赛程", path: "/stages", label: "阶段与编排" },
-  { group: "编排赛程", path: "/bracket", label: "对阵图" },
-  { group: "编排赛程", path: "/resources", label: "场地与时段" },
-  { group: "编排赛程", path: "/schedule", label: "赛程排期" },
-  { group: "报名管理", path: "/registration", label: "报名管理" },
-  { group: "比赛执行", path: "/matches", label: "赛果录入" },
-  { group: "比赛执行", path: "/stats", label: "数据统计" },
-  { group: "表彰与产物", path: "/awards", label: "表彰发布" },
-  { group: "表彰与产物", path: "/handbook", label: "秩序册" },
+  { group: "概览", path: "/football/dashboard", label: "赛事概览" },
+  { group: "赛事建项", path: "/football/competitions", label: "比赛设项" },
+  { group: "赛事建项", path: "/football/discipline", label: "设项配置" },
+  { group: "赛事建项", path: "/football/entries", label: "参赛球队" },
+  { group: "编排赛程", path: "/football/stages", label: "阶段与编排" },
+  { group: "编排赛程", path: "/football/bracket", label: "对阵图" },
+  { group: "编排赛程", path: "/football/resources", label: "场地与时段" },
+  { group: "编排赛程", path: "/football/schedule", label: "赛程排期" },
+  { group: "报名管理", path: "/football/registration", label: "报名管理" },
+  { group: "比赛执行", path: "/football/matches", label: "赛果录入" },
+  { group: "比赛执行", path: "/football/stats", label: "数据统计" },
+  { group: "表彰与产物", path: "/football/awards", label: "表彰发布" },
+  { group: "表彰与产物", path: "/football/handbook", label: "秩序册" },
 ];

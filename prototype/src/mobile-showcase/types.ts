@@ -4,7 +4,7 @@ export type PlatformType = "app" | "miniprogram" | "h5";
 
 export type TransitionType = "push" | "pop" | "tab" | "modal";
 
-export type AppTabKey = "home" | "matches" | "data" | "manage";
+export type AppTabKey = string;
 
 export type PhoneThemePreference = "auto" | "light" | "dark";
 export type ResolvedPhoneTheme = "light" | "dark";

@@ -167,7 +167,7 @@ export function AwardsPage() {
             size="sm"
             variant="outline"
             className="gap-1.5"
-            onClick={() => navigate(`/stats?discipline=${currentDiscipline.id}`)}
+            onClick={() => navigate(`/football/stats?discipline=${currentDiscipline.id}`)}
           >
             <BarChart3 className="h-3.5 w-3.5 text-primary" />
             查看数据统计
@@ -193,7 +193,7 @@ export function AwardsPage() {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => navigate(`/matches?tab=pending&discipline=${currentDiscipline.id}`)}
+                  onClick={() => navigate(`/football/matches?tab=pending&discipline=${currentDiscipline.id}`)}
                 >
                   前往补录未完赛场次 →
                 </Button>

@@ -411,7 +411,7 @@ export function StagesPage() {
         value={disciplineId}
         onChange={(id) => {
           setDisciplineId(id);
-          navigate(`/stages/${id}`);
+          navigate(`/football/stages/${id}`);
         }}
         hint="请逐个设项配置赛制阶段并完成抽签落位"
         badgeFor={(id) => {
@@ -427,7 +427,7 @@ export function StagesPage() {
             <span className="hidden text-[11.5px] text-muted-foreground md:inline">
               {discipline?.teams} 队 · {totalStages} 阶段 · {totalMatches} 场
             </span>
-            <Button size="sm" variant="outline" onClick={() => navigate(`/bracket/${disciplineId}`)}>
+            <Button size="sm" variant="outline" onClick={() => navigate(`/football/bracket/${disciplineId}`)}>
               对阵图
             </Button>
             <Button size="sm" onClick={openDialog}>
@@ -535,7 +535,7 @@ export function StagesPage() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={() => navigate(`/bracket/${disciplineId}?stage=${s.id}`)}
+                    onClick={() => navigate(`/football/bracket/${disciplineId}?stage=${s.id}`)}
                   >
                     对阵
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -891,7 +891,7 @@ export function StagesPage() {
                   size="sm"
                   onClick={() => {
                     setDrawStageId(null);
-                    navigate(`/entries/${disciplineId}`);
+                    navigate(`/football/entries/${disciplineId}`);
                   }}
                 >
                   去添加球队

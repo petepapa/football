@@ -211,7 +211,7 @@ export function ResourcesPage() {
             </div>
           </div>
 
-          <Button size="sm" onClick={() => navigate("/schedule")}>
+          <Button size="sm" onClick={() => navigate("/football/schedule")}>
             去排期
             <ArrowRight className="h-3.5 w-3.5" />
           </Button>

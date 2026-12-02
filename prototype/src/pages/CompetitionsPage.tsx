@@ -69,7 +69,7 @@ export function CompetitionsPage() {
     setOpen(false);
     setCustomName(false);
     toast.success(`已创建设项「${created.name}」`);
-    navigate(`/discipline/${created.id}`);
+    navigate(`/football/discipline/${created.id}`);
   };
 
   const totalMatches = disciplines.reduce((acc, d) => acc + d.matches, 0);
@@ -145,7 +145,7 @@ export function CompetitionsPage() {
                       <Badge variant={st.variant}>{st.label}</Badge>
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button size="sm" variant="ghost" onClick={() => navigate(`/discipline/${d.id}`)}>
+                      <Button size="sm" variant="ghost" onClick={() => navigate(`/football/discipline/${d.id}`)}>
                         配置
                         <ChevronRight className="h-3.5 w-3.5" />
                       </Button>

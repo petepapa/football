@@ -1,3 +1,4 @@
+import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -5,30 +6,84 @@ import {
   BookOpen,
   CalendarClock,
   CalendarRange,
-  CheckCircle2,
   ClipboardCheck,
-  ClipboardList,
+  ImagePlus,
+  MapPin,
+  Pencil,
+  ShieldBan,
+  Trophy,
+  Users,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
-import { competition } from "@/lib/data";
+import { season } from "@/lib/data";
 import { useDrawState } from "@/lib/drawStore";
 import {
   getMatchExecution,
   getMergedMatches,
   usePrototypeState,
 } from "@/lib/prototypeStore";
+import { toast } from "@/lib/toast";
+import { cn } from "@/lib/utils";
+
+const COVER_THEMES = [
+  { label: "绿茵深青", bg: "from-emerald-900 via-emerald-700 to-emerald-500" },
+  { label: "阳光赛场", bg: "from-teal-900 via-emerald-800 to-lime-600" },
+  { label: "夜战灯光", bg: "from-slate-900 via-emerald-900 to-teal-700" },
+];
 
 export function DashboardPage() {
   const navigate = useNavigate();
-  const { disciplines, entries, closedDisciplineIds } = usePrototypeState();
+  const {
+    disciplines,
+    entries,
+    closedDisciplineIds,
+    venues,
+    timeSlots,
+    blackouts,
+    regularWeekdays,
+  } = usePrototypeState();
   const { drawnStages } = useDrawState();
-  const allMatches = getMergedMatches().filter((m) => m.status !== "locked");
 
+  const [editOpen, setEditOpen] = React.useState(false);
+  const [coverIdx, setCoverIdx] = React.useState(0);
+  const initialInfo = {
+    name: season.name,
+    term: season.term,
+    start: season.start,
+    end: season.end,
+    school: season.school,
+    signature: season.school,
+  };
+  const [info, setInfo] = React.useState(initialInfo);
+  const [draft, setDraft] = React.useState(initialInfo);
+
+  const openEdit = () => {
+    setDraft(info);
+    setEditOpen(true);
+  };
+  const saveEdit = () => {
+    setInfo(draft);
+    setEditOpen(false);
+    toast.success("赛事资料已更新");
+  };
+
+  const allMatches = getMergedMatches().filter((m) => m.status !== "locked");
   const lockedEntries = entries.filter((e) => e.rosterStatus === "locked").length;
   const unlockedEntries = entries.length - lockedEntries;
+  const totalPlayers = entries.reduce((sum, e) => sum + e.rosterCount, 0);
   const scheduledMatches = allMatches.filter((m) => m.date && m.time && m.venue);
   const unscheduledCount = allMatches.length - scheduledMatches.length;
 
@@ -39,40 +94,86 @@ export function DashboardPage() {
     (m) => getMatchExecution(m.id).state !== "FINISHED"
   );
 
+  const readyToCloseDisciplines = disciplines.filter((d) => {
+    const dm = allMatches.filter((m) => m.disciplineId === d.id);
+    const df = dm.filter((m) => getMatchExecution(m.id).state === "FINISHED").length;
+    return dm.length > 0 && df === dm.length && !closedDisciplineIds.includes(d.id);
+  });
+
+  const disciplineStats = disciplines.reduce(
+    (acc, d) => {
+      const dm = allMatches.filter((m) => m.disciplineId === d.id);
+      const df = dm.filter((m) => getMatchExecution(m.id).state === "FINISHED").length;
+      if (dm.length === 0) acc.unplanned += 1;
+      else if (df === dm.length) acc.completed += 1;
+      else acc.ongoing += 1;
+      return acc;
+    },
+    { unplanned: 0, ongoing: 0, completed: 0 }
+  );
+
+  const disciplineSub = (() => {
+    if (disciplines.length === 0) return "暂无设项";
+    if (disciplineStats.completed === disciplines.length) return "全部已完赛";
+    const parts: string[] = [];
+    if (disciplineStats.ongoing > 0) parts.push(`进行中 ${disciplineStats.ongoing}`);
+    if (disciplineStats.unplanned > 0) parts.push(`待编排 ${disciplineStats.unplanned}`);
+    if (disciplineStats.completed > 0) parts.push(`已完赛 ${disciplineStats.completed}`);
+    return parts.join(" · ");
+  })();
+
+  const matchSub = (() => {
+    if (allMatches.length === 0) return "暂无比赛";
+    if (finishedMatches.length === allMatches.length) return "全部已完赛";
+    if (unscheduledCount > 0) {
+      return `已完 ${finishedMatches.length} · 待排 ${unscheduledCount}`;
+    }
+    return `已完赛 ${finishedMatches.length} 场`;
+  })();
+
+  const allDisciplinesClosed =
+    disciplines.length > 0 && closedDisciplineIds.length === disciplines.length;
+  const awardSub = allDisciplinesClosed
+    ? "全部已颁"
+    : readyToCloseDisciplines.length > 0
+      ? `${readyToCloseDisciplines.length} 项可颁`
+      : "可颁 0 项";
+
+  // 与移动端首页 100% 对齐的四张核心指标卡
   const stats = [
     {
-      label: "待排期场次",
-      value: String(unscheduledCount),
-      hint: `已排 ${scheduledMatches.length} / ${allMatches.length} 场`,
+      label: "设项",
+      value: `${disciplines.length} 项`,
+      hint: disciplineSub,
+      icon: Trophy,
+      path: "/football/competitions",
+    },
+    {
+      label: "参赛",
+      value: `${entries.length} 队`,
+      hint: `${totalPlayers} 人 · 已锁 ${lockedEntries} 队`,
+      icon: Users,
+      path: "/football/registration",
+    },
+    {
+      label: "比赛",
+      value: `${allMatches.length} 场`,
+      hint: matchSub,
       icon: CalendarRange,
-      path: "/schedule",
+      path: "/football/matches",
     },
     {
-      label: "待录成绩",
-      value: String(pendingScoreMatches.length),
-      hint: "已排期未完赛场次",
-      icon: ClipboardCheck,
-      path: "/matches?tab=pending",
-    },
-    {
-      label: "已完赛场次",
-      value: String(finishedMatches.length),
-      hint: `占全部 ${allMatches.length} 场 ${
-        allMatches.length ? Math.round((finishedMatches.length / allMatches.length) * 100) : 0
-      }%`,
-      icon: CheckCircle2,
-      path: "/matches?tab=finished",
-    },
-    {
-      label: "名单锁定",
-      value: `${lockedEntries} / ${entries.length}`,
-      hint: `${unlockedEntries} 支球队待审核锁定`,
-      icon: ClipboardList,
-      path: "/registration",
+      label: "表彰",
+      value: `${closedDisciplineIds.length}/${disciplines.length}`,
+      valueSuffix: "已颁",
+      hint: awardSub,
+      highlight: readyToCloseDisciplines.length > 0,
+      icon: Award,
+      path: "/football/awards",
     },
   ];
 
-  // 纯客观数据驱动待办（不包含领队催报，不做人工阶段开关）
+  // 纯客观数据驱动待办
   const dynamicTodos: {
     id: string;
     type: string;
@@ -85,8 +186,8 @@ export function DashboardPage() {
     dynamicTodos.push({
       id: "todo-score",
       type: "赛果录入",
-      text: `${pendingScoreMatches.length} 场已排期比赛待检录 / 录入成绩`,
-      path: "/matches?tab=pending",
+      text: `${pendingScoreMatches.length} 场已排期比赛待录入成绩`,
+      path: "/football/matches?tab=pending",
       urgent: true,
     });
   }
@@ -95,7 +196,7 @@ export function DashboardPage() {
       id: "todo-schedule",
       type: "赛程排期",
       text: `${unscheduledCount} 场比赛尚未安排日期与场地`,
-      path: "/schedule",
+      path: "/football/schedule",
       urgent: true,
     });
   }
@@ -104,7 +205,7 @@ export function DashboardPage() {
       id: "todo-roster",
       type: "名单审核",
       text: `${unlockedEntries} 支班级球队名单待审核锁定`,
-      path: "/registration",
+      path: "/football/registration",
       urgent: false,
     });
   }
@@ -113,7 +214,7 @@ export function DashboardPage() {
       id: "todo-draw",
       type: "阶段编排",
       text: "六年级淘汰赛待抽签落位、循环赛阶段待生成",
-      path: "/stages/d4",
+      path: "/football/stages/d4",
       urgent: false,
     });
   }
@@ -125,7 +226,7 @@ export function DashboardPage() {
         id: `todo-award-${d.id}`,
         type: "表彰发布",
         text: `${d.name} 全部比赛已完赛，可独立确认奖项并结项`,
-        path: `/awards?discipline=${d.id}`,
+        path: `/football/awards?discipline=${d.id}`,
         urgent: true,
       });
     }
@@ -139,9 +240,116 @@ export function DashboardPage() {
     : 0;
   const lockPct = entries.length ? Math.round((lockedEntries / entries.length) * 100) : 0;
 
+  const availableVenuesCount = venues.filter((v) => v.status === "可用").length;
+
   return (
     <div className="grid gap-5">
-      {/* 顶部客观数据指标卡 */}
+      {/* 1. 顶部赛事名片卡（吸收原「赛事资料」全部基本信息、封面与资源摘要） */}
+      <Card className="surface">
+        <CardContent className="p-5">
+          <div className="grid gap-5 lg:grid-cols-[220px_1fr]">
+            {/* 16:9 赛事封面缩略图 */}
+            <div
+              className={cn(
+                "relative aspect-video w-full overflow-hidden rounded-lg bg-gradient-to-br shadow-xs transition-all",
+                COVER_THEMES[coverIdx].bg
+              )}
+            >
+              <div className="absolute inset-0 bg-[radial-gradient(circle_at_28%_22%,rgba(255,255,255,0.28),transparent_58%)]" />
+              <div className="absolute bottom-2.5 left-3 right-3">
+                <div className="text-[10px] text-white/75">
+                  2026 秋季 · {COVER_THEMES[coverIdx].label}
+                </div>
+                <div className="truncate text-[12px] font-semibold text-white">{info.name}</div>
+              </div>
+            </div>
+
+            {/* 右侧赛事信息与操作 */}
+            <div className="flex min-w-0 flex-col justify-between gap-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="truncate text-[16px] font-semibold tracking-tight">{info.name}</h2>
+                    <Badge variant="secondary" className="text-[10.5px]">
+                      {info.term}
+                    </Badge>
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-[12px] md:grid-cols-4">
+                    <div>
+                      <span className="text-muted-foreground">主办学校：</span>
+                      <span className="font-medium">{info.school}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground">学校落款：</span>
+                      <span className="font-medium">{info.signature}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground">赛期：</span>
+                      <span className="font-medium tabular-nums">
+                        {info.start} 至 {info.end}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground">常规比赛日：</span>
+                      <span className="font-medium">
+                        {regularWeekdays.length === 5 ? "周一至周五" : regularWeekdays.join("、")}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5"
+                    onClick={() => {
+                      const next = (coverIdx + 1) % COVER_THEMES.length;
+                      setCoverIdx(next);
+                      toast.info(`已切换封面样式：${COVER_THEMES[next].label}`);
+                    }}
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    更换封面
+                  </Button>
+                  <Button size="sm" variant="outline" className="gap-1.5" onClick={openEdit}>
+                    <Pencil className="h-3.5 w-3.5" />
+                    编辑资料
+                  </Button>
+                </div>
+              </div>
+
+              {/* 共享场地/时段/禁赛日速览条 */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-[11.5px]">
+                <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5 text-primary" />
+                    可用场地 <strong className="text-foreground">{availableVenuesCount}</strong> 块
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <CalendarClock className="h-3.5 w-3.5 text-primary" />
+                    开放时段 <strong className="text-foreground">{timeSlots.length}</strong> 个
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <ShieldBan className="h-3.5 w-3.5 text-amber-600" />
+                    特殊禁赛日 <strong className="text-foreground">{blackouts.length}</strong> 处
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate("/football/resources")}
+                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                >
+                  管理场地与时段
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* 2. 四张核心指标卡（与移动端首页完全对齐：设项 / 参赛 / 比赛 / 表彰） */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {stats.map((s) => {
           const Icon = s.icon;
@@ -151,13 +359,27 @@ export function DashboardPage() {
               className="surface cursor-pointer transition-colors hover:border-primary/40"
               onClick={() => navigate(s.path)}
             >
-              <CardContent className="flex items-start justify-between p-6">
+              <CardContent className="flex items-start justify-between p-5">
                 <div>
                   <div className="text-[11.5px] text-muted-foreground">{s.label}</div>
-                  <div className="mt-1 text-[22px] font-semibold leading-none tracking-tight">
-                    {s.value}
+                  <div className="mt-1 flex items-baseline gap-1">
+                    <span className="text-[22px] font-semibold leading-none tracking-tight tabular-nums">
+                      {s.value}
+                    </span>
+                    {s.valueSuffix && (
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        {s.valueSuffix}
+                      </span>
+                    )}
                   </div>
-                  <div className="mt-1.5 text-[11px] text-muted-foreground">{s.hint}</div>
+                  <div
+                    className={cn(
+                      "mt-1.5 text-[11px]",
+                      s.highlight ? "font-medium text-primary" : "text-muted-foreground"
+                    )}
+                  >
+                    {s.hint}
+                  </div>
                 </div>
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
                   <Icon className="h-4 w-4" />
@@ -168,7 +390,7 @@ export function DashboardPage() {
         })}
       </div>
 
-      {/* 中区：客观待处理事项 + 固定高频入口 */}
+      {/* 3. 中区：客观待处理事项 + 高频快捷入口与整体进度 */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.55fr_1fr]">
         <Card className="surface">
           <CardHeader className="flex-row items-center justify-between pb-4">
@@ -224,25 +446,25 @@ export function DashboardPage() {
                   label: "赛程排期",
                   desc: "管时间场地与顺延",
                   icon: CalendarClock,
-                  path: "/schedule",
+                  path: "/football/schedule",
                 },
                 {
                   label: "赛果录入",
-                  desc: "检录、录分与更正",
+                  desc: "录比分事件与更正",
                   icon: ClipboardCheck,
-                  path: "/matches",
+                  path: "/football/matches",
                 },
                 {
                   label: "数据统计",
                   desc: "积分射手与停赛预警",
                   icon: Award,
-                  path: "/stats",
+                  path: "/football/stats",
                 },
                 {
                   label: "导出秩序册",
                   desc: "PDF / Word 产物",
                   icon: BookOpen,
-                  path: "/handbook",
+                  path: "/football/handbook",
                 },
               ].map((act) => {
                 const Icon = act.icon;
@@ -286,11 +508,11 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      {/* 下区：各设项独立进度（互不阻塞，可独立结项） */}
+      {/* 4. 下区：各设项独立进度（互不阻塞，可独立结项） */}
       <Card className="surface">
         <CardHeader className="flex-row items-center justify-between pb-4">
           <CardTitle>各设项独立进度</CardTitle>
-          <Button size="sm" variant="outline" onClick={() => navigate("/competitions")}>
+          <Button size="sm" variant="outline" onClick={() => navigate("/football/competitions")}>
             管理全部设项
           </Button>
         </CardHeader>
@@ -336,7 +558,7 @@ export function DashboardPage() {
                       size="sm"
                       variant="outline"
                       className="h-6 px-2 text-[10.5px] text-primary"
-                      onClick={() => navigate(`/awards?discipline=${d.id}`)}
+                      onClick={() => navigate(`/football/awards?discipline=${d.id}`)}
                     >
                       去确认奖项
                     </Button>
@@ -345,27 +567,27 @@ export function DashboardPage() {
                   )}
                 </div>
                 <div className="flex items-center gap-1">
-                  <Button size="sm" variant="ghost" onClick={() => navigate("/schedule")}>
+                  <Button size="sm" variant="ghost" onClick={() => navigate("/football/schedule")}>
                     排期
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={() => navigate(`/matches?discipline=${d.id}`)}
+                    onClick={() => navigate(`/football/matches?discipline=${d.id}`)}
                   >
                     录分
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={() => navigate(`/registration?discipline=${d.id}`)}
+                    onClick={() => navigate(`/football/registration?discipline=${d.id}`)}
                   >
                     名单
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={() => navigate(`/stats?discipline=${d.id}`)}
+                    onClick={() => navigate(`/football/stats?discipline=${d.id}`)}
                   >
                     榜单
                   </Button>
@@ -376,9 +598,52 @@ export function DashboardPage() {
         </CardContent>
       </Card>
 
-      <div className="text-[11px] text-muted-foreground">
-        当前赛事：{competition.name} · {competition.scope} · {competition.period}
-      </div>
+      {/* 编辑赛事资料弹窗 */}
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>编辑赛事资料</DialogTitle>
+            <DialogDescription>保存后立即生效，用于展示站头图与秩序册封面。</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label>赛事名称</Label>
+              <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>学年 / 学期</Label>
+              <Input value={draft.term} onChange={(e) => setDraft({ ...draft, term: e.target.value })} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-1.5">
+                <Label>开始日期</Label>
+                <Input value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} />
+              </div>
+              <div className="grid gap-1.5">
+                <Label>结束日期</Label>
+                <Input value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} />
+              </div>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>主办学校</Label>
+              <Input value={draft.school} onChange={(e) => setDraft({ ...draft, school: e.target.value })} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>学校名称（落款）</Label>
+              <Input
+                value={draft.signature}
+                onChange={(e) => setDraft({ ...draft, signature: e.target.value })}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditOpen(false)}>
+              取消
+            </Button>
+            <Button onClick={saveEdit}>保存</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

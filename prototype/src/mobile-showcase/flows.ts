@@ -11,9 +11,9 @@ export const mobileFlows: MobileFlowDef[] = [
     id: "flow-app-tabs",
     title: "泳道 1 · APP 端一级 Tab 框架（首页 / 比赛 / 数据 / 管理）",
     subtitle:
-      "首页与比赛直连 PC 端实时数据 · 数据与管理先保留骨架待后续细化",
+      "首页、比赛与数据直连 PC 端实时数据 · 管理先保留骨架待后续细化",
     platform: "app",
-    pcScope: "工作台 · 比赛与赛果 · 榜单与表彰 · 建项与资源",
+    pcScope: "赛事概览 · 比赛与赛果 · 榜单与表彰 · 建项与资源",
     screens: [
       screenById["F-01"],
       screenById["F-02"],

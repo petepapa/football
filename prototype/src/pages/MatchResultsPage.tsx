@@ -117,8 +117,13 @@ export function MatchResultsPage() {
     });
   };
 
-  const disciplineShortOf = (id: string) =>
-    disciplines.find((d) => d.id === id)?.name.replace("混合五人制", "") ?? id;
+  const disciplineNameOf = (id: string) =>
+    disciplines.find((d) => d.id === id)?.name ?? id;
+
+  const formatStageRound = (m: MatchItem) =>
+    [m.stage, m.group, m.round && m.round !== m.stage ? m.round : null]
+      .filter(Boolean)
+      .join(" · ");
 
   const totalFinishedAll = allRealMatches.filter((m) => getMatchExecution(m.id).state === "FINISHED").length;
   const forfeitCountInFinished = finishedMatches.filter(
@@ -133,18 +138,18 @@ export function MatchResultsPage() {
       <TableRow
         key={m.id}
         className="cursor-pointer hover:bg-muted/40"
-        onClick={() => navigate(`/matches/${m.id}`)}
+        onClick={() => navigate(`/football/matches/${m.id}`)}
       >
         <TableCell className="w-[78px]">
           <Badge variant="outline" className="min-w-[46px] justify-center font-mono text-[10.5px]">
             场{m.code}
           </Badge>
         </TableCell>
-        <TableCell className="w-[88px] whitespace-nowrap text-[12.5px] font-medium">
-          {disciplineShortOf(m.disciplineId)}
+        <TableCell className="w-[148px] whitespace-nowrap text-[12.5px] font-medium">
+          {disciplineNameOf(m.disciplineId)}
         </TableCell>
-        <TableCell className="w-[165px] text-[12px] text-muted-foreground">
-          {[m.stage, m.group, m.round && m.round !== m.stage ? m.round : null].filter(Boolean).join(" · ")}
+        <TableCell className="w-[185px] whitespace-nowrap text-[12px] text-muted-foreground">
+          {formatStageRound(m)}
         </TableCell>
         <TableCell>
           <div className="flex items-center gap-2 text-[13px]">
@@ -163,15 +168,6 @@ export function MatchResultsPage() {
               <MapPin className="h-3 w-3 shrink-0" />
               {m.venue}
             </div>
-          )}
-        </TableCell>
-        <TableCell className="w-[78px]">
-          {rec.checkedIn ? (
-            <Badge variant="info" className="text-[10.5px]">
-              已检录
-            </Badge>
-          ) : (
-            <span className="text-[11.5px] text-muted-foreground">未检录</span>
           )}
         </TableCell>
         <TableCell className="w-[116px]">
@@ -223,7 +219,7 @@ export function MatchResultsPage() {
               size="sm"
               variant={finished ? "outline" : "default"}
               className="h-8 gap-1 px-2.5 text-[11.5px]"
-              onClick={() => navigate(`/matches/${m.id}`)}
+              onClick={() => navigate(`/football/matches/${m.id}`)}
             >
               {finished ? (
                 <>
@@ -304,7 +300,7 @@ export function MatchResultsPage() {
               size="sm"
               variant="outline"
               className="gap-1.5"
-              onClick={() => navigate("/schedule")}
+              onClick={() => navigate("/football/schedule")}
             >
               <CalendarClock className="h-3.5 w-3.5" />
               赛程排期
@@ -402,11 +398,10 @@ export function MatchResultsPage() {
                     <TableHeader className="bg-muted/40">
                       <TableRow>
                         <TableHead className="w-[78px]">场次</TableHead>
-                        <TableHead className="w-[88px]">设项</TableHead>
-                        <TableHead className="w-[165px]">阶段 / 轮次</TableHead>
+                        <TableHead className="w-[148px]">设项</TableHead>
+                        <TableHead className="w-[185px]">阶段 / 轮次</TableHead>
                         <TableHead>对阵双方</TableHead>
                         <TableHead className="w-[185px]">时间与场地</TableHead>
-                        <TableHead className="w-[78px]">检录</TableHead>
                         <TableHead className="w-[116px]">状态</TableHead>
                         <TableHead className="w-[88px]">比分</TableHead>
                         <TableHead className="w-[136px] text-right">操作</TableHead>
@@ -417,7 +412,7 @@ export function MatchResultsPage() {
                 </div>
               )}
 
-              {/* 下半区：尚未落位占位场次（保持账目完整，统一沉底并置灰禁用） */}
+              {/* 下半区：尚未落位占位场次（保持账目完整，行内直达对应设项对阵） */}
               {placeholderList.length > 0 && (
                 <div className="border-t bg-muted/20">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-4 py-2 text-[11.5px]">
@@ -427,35 +422,22 @@ export function MatchResultsPage() {
                         待上游晋级落位（{placeholderList.length} 场 · 对阵确定后自动开放录分）
                       </span>
                     </div>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2 text-[11px] text-primary"
-                      onClick={() =>
-                        navigate(`/bracket/${disciplineFilter === "all" ? "d1" : disciplineFilter}`)
-                      }
-                    >
-                      <Network className="h-3 w-3" />
-                      查看对阵图
-                    </Button>
                   </div>
                   <div className="overflow-x-auto">
                     <Table>
                       <TableBody>
                         {placeholderList.map((m) => (
-                          <TableRow key={m.id} className="opacity-70 hover:bg-transparent">
+                          <TableRow key={m.id} className="hover:bg-muted/30">
                             <TableCell className="w-[78px]">
                               <Badge variant="outline" className="min-w-[46px] justify-center font-mono text-[10.5px]">
                                 场{m.code}
                               </Badge>
                             </TableCell>
-                            <TableCell className="w-[88px] whitespace-nowrap text-[12.5px] font-medium text-muted-foreground">
-                              {disciplineShortOf(m.disciplineId)}
+                            <TableCell className="w-[148px] whitespace-nowrap text-[12.5px] font-medium text-muted-foreground">
+                              {disciplineNameOf(m.disciplineId)}
                             </TableCell>
-                            <TableCell className="w-[165px] text-[12px] text-muted-foreground">
-                              {[m.stage, m.group, m.round && m.round !== m.stage ? m.round : null]
-                                .filter(Boolean)
-                                .join(" · ")}
+                            <TableCell className="w-[185px] whitespace-nowrap text-[12px] text-muted-foreground">
+                              {formatStageRound(m)}
                             </TableCell>
                             <TableCell>
                               <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
@@ -467,7 +449,6 @@ export function MatchResultsPage() {
                             <TableCell className="w-[185px] text-[11.5px] text-muted-foreground">
                               {m.date ? `${m.date} ${m.time}${m.venue ? ` · ${m.venue}` : ""}` : "未排期"}
                             </TableCell>
-                            <TableCell className="w-[78px] text-[11px] text-muted-foreground">—</TableCell>
                             <TableCell className="w-[116px]">
                               <div className="flex items-center gap-1">
                                 <Badge variant="muted" className="text-[10.5px]">
@@ -482,12 +463,13 @@ export function MatchResultsPage() {
                             <TableCell className="w-[136px] text-right">
                               <Button
                                 size="sm"
-                                variant="ghost"
-                                disabled
-                                title="上游比赛完赛或完成抽签落位后自动开放录分"
-                                className="h-8 text-[11.5px]"
+                                variant="outline"
+                                title="前往该设项对阵图查看晋级与抽签落位"
+                                className="h-8 gap-1 px-2.5 text-[11.5px]"
+                                onClick={() => navigate(`/football/bracket/${m.disciplineId}`)}
                               >
-                                待落位
+                                <Network className="h-3.5 w-3.5" />
+                                查看对阵
                               </Button>
                             </TableCell>
                           </TableRow>

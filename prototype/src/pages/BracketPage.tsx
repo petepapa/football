@@ -275,7 +275,7 @@ export function BracketPage() {
         onChange={(id) => {
           setDisciplineId(id);
           setActiveStageId("");
-          navigate(`/bracket/${id}`);
+          navigate(`/football/bracket/${id}`);
         }}
         hint="切换不同设项查看对应对阵图与签位"
         badgeFor={(id) => {
@@ -300,7 +300,7 @@ export function BracketPage() {
                 </span>
               </div>
             )}
-            <Button size="sm" variant="outline" onClick={() => navigate(`/stages/${disciplineId}`)}>
+            <Button size="sm" variant="outline" onClick={() => navigate(`/football/stages/${disciplineId}`)}>
               返回编排
             </Button>
           </div>
@@ -314,7 +314,7 @@ export function BracketPage() {
             <div className="text-[12.5px] text-muted-foreground">
               该设项尚未生成对阵，请先在「阶段与编排」中生成。
             </div>
-            <Button size="sm" variant="outline" onClick={() => navigate(`/stages/${disciplineId}`)}>
+            <Button size="sm" variant="outline" onClick={() => navigate(`/football/stages/${disciplineId}`)}>
               返回编排
             </Button>
           </CardContent>
@@ -345,7 +345,7 @@ export function BracketPage() {
                           setGroupFilter("all");
                           setGroupSwapMode(false);
                           setPickedGroupTeam(null);
-                          navigate(`/bracket/${disciplineId}?stage=${s.id}`, { replace: true });
+                          navigate(`/football/bracket/${disciplineId}?stage=${s.id}`, { replace: true });
                         }}
                         aria-pressed={activeTab}
                         className={cn(
@@ -631,7 +631,7 @@ export function BracketPage() {
                           )}
                         >
                           <List className="h-3.5 w-3.5" />
-                          对阵列表
+                          轮次对阵
                         </button>
                         <button
                           type="button"
@@ -644,7 +644,7 @@ export function BracketPage() {
                           )}
                         >
                           <Grid3X3 className="h-3.5 w-3.5" />
-                          交锋矩阵（按组独立）
+                          交叉对阵表
                         </button>
                       </div>
 
@@ -759,7 +759,7 @@ export function BracketPage() {
                                         <Button
                                           size="sm"
                                           variant="ghost"
-                                          onClick={() => navigate("/schedule?view=discipline")}
+                                          onClick={() => navigate("/football/schedule?view=discipline")}
                                         >
                                           <SlidersHorizontal className="h-3 w-3" />
                                           调场
@@ -784,7 +784,7 @@ export function BracketPage() {
                           <div key={g.name} className="overflow-x-auto rounded-lg border">
                             <div className="flex items-center justify-between border-b bg-muted/40 px-3.5 py-2 text-[12px]">
                               <span className="font-medium">
-                                {g.name} 交锋矩阵（{g.teams.length}×{g.teams.length} · 单循环上三角）
+                                {g.name} 交叉对阵表（{g.teams.length} 队单循环）
                               </span>
                               <span className="text-[11px] text-muted-foreground">每组前 2 名出线</span>
                             </div>
@@ -861,7 +861,7 @@ export function BracketPage() {
 
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3.5 py-2 text-[11px] text-muted-foreground">
                     <span>
-                      单循环交锋矩阵仅展示右上半区（避免同一场次重复显示）；各组独立全宽排版，适配 4–8 队小组。
+                      单循环交叉对阵表仅展示右上半区（避免同一场次重复显示）；各组独立全宽排版，适配 4–8 队小组。
                     </span>
                     <span>全组完赛锁榜后自动将 A组第1、B组第2 等占位回填至下一阶段</span>
                   </div>
@@ -901,7 +901,7 @@ export function BracketPage() {
                           )}
                         >
                           <List className="h-3.5 w-3.5" />
-                          对阵列表
+                          轮次对阵
                         </button>
                         <button
                           type="button"
@@ -914,7 +914,7 @@ export function BracketPage() {
                           )}
                         >
                           <Grid3X3 className="h-3.5 w-3.5" />
-                          交锋矩阵（{rrTeams.length}×{rrTeams.length}）
+                          交叉对阵表
                         </button>
                       </div>
 
@@ -1036,7 +1036,7 @@ export function BracketPage() {
                                         <Button
                                           size="sm"
                                           variant="ghost"
-                                          onClick={() => navigate("/schedule?view=discipline")}
+                                          onClick={() => navigate("/football/schedule?view=discipline")}
                                         >
                                           <SlidersHorizontal className="h-3 w-3" />
                                           调场
@@ -1144,7 +1144,7 @@ export function BracketPage() {
                     <span>
                       单循环积分制（胜 3 · 平 1 · 负 0），每两支球队交手 1 次；上游完赛后占位自动回填真实球队，无需重排。
                     </span>
-                    <span>支持 8–12 队大循环：矩阵视图首列冻结可横向滚动</span>
+                    <span>支持 8–12 队大循环：交叉对阵表首列冻结可横向滚动</span>
                   </div>
                 </CardContent>
               );

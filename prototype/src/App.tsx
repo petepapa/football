@@ -1,8 +1,8 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppShell";
-import { PrototypeBar } from "@/components/layout/PrototypeBar";
-import { PrototypeFooter } from "@/components/layout/PrototypeFooter";
 import { Toaster } from "@/lib/toast";
+import { PrototypeBar } from "@/platform/components/PrototypeBar";
+import { PlatformHomePage } from "@/pages/PlatformHomePage";
 import { AwardsPage } from "@/pages/AwardsPage";
 import { BracketPage } from "@/pages/BracketPage";
 import { CompetitionsPage } from "@/pages/CompetitionsPage";
@@ -17,9 +17,21 @@ import { MobileFlowPage } from "@/pages/MobileFlowPage";
 import { RegistrationPage } from "@/pages/RegistrationPage";
 import { ResourcesPage } from "@/pages/ResourcesPage";
 import { SchedulePage } from "@/pages/SchedulePage";
-import { SeasonPage } from "@/pages/SeasonPage";
 import { StagesPage } from "@/pages/StagesPage";
 import { StatsAwardsPage } from "@/pages/StatsAwardsPage";
+import { FitnessLayout } from "@/projects/fitness/FitnessLayout";
+import { FitnessChallengePage } from "@/projects/fitness/pages/FitnessChallengePage";
+import { FitnessDashboardPage } from "@/projects/fitness/pages/FitnessDashboardPage";
+import { FitnessDocsPage } from "@/projects/fitness/pages/FitnessDocsPage";
+import { FitnessEventsPage } from "@/projects/fitness/pages/FitnessEventsPage";
+import { FitnessKnockoutPage } from "@/projects/fitness/pages/FitnessKnockoutPage";
+import { FitnessMobilePage } from "@/projects/fitness/pages/FitnessMobilePage";
+import { FitnessRankingsPage } from "@/projects/fitness/pages/FitnessRankingsPage";
+import { FitnessReportPage } from "@/projects/fitness/pages/FitnessReportPage";
+import { FitnessRosterPage } from "@/projects/fitness/pages/FitnessRosterPage";
+import { FitnessSchedulePage } from "@/projects/fitness/pages/FitnessSchedulePage";
+import { FitnessScoringPage } from "@/projects/fitness/pages/FitnessScoringPage";
+import { FitnessSeasonPage } from "@/projects/fitness/pages/FitnessSeasonPage";
 
 export default function App() {
   return (
@@ -28,32 +40,76 @@ export default function App() {
         <PrototypeBar />
         <div className="flex-1">
           <Routes>
-            <Route path="/docs" element={<DocsPage />} />
-            <Route path="/mobile" element={<MobileFlowPage />} />
-            <Route element={<AppLayout />}>
-              <Route path="/" element={<Navigate to="/dashboard" replace />} />
-              <Route path="/dashboard" element={<DashboardPage />} />
-              <Route path="/season" element={<SeasonPage />} />
-              <Route path="/competitions" element={<CompetitionsPage />} />
-              <Route path="/discipline/:disciplineId?" element={<DisciplinePage />} />
-              <Route path="/entries/:disciplineId?" element={<EntriesPage />} />
-              <Route path="/stages/:disciplineId?" element={<StagesPage />} />
-              <Route path="/bracket/:disciplineId?" element={<BracketPage />} />
-              <Route path="/resources" element={<ResourcesPage />} />
-              <Route path="/schedule" element={<SchedulePage />} />
-              <Route path="/matches" element={<MatchResultsPage />} />
-              <Route path="/matches/:matchId" element={<MatchDetailPage />} />
-              <Route path="/registration" element={<RegistrationPage />} />
-              <Route path="/stats" element={<StatsAwardsPage />} />
-              <Route path="/awards" element={<AwardsPage />} />
-              <Route path="/roster/:entryId?" element={<Navigate to="/registration" replace />} />
-              <Route path="/publish" element={<Navigate to="/registration?tab=distribute" replace />} />
-              <Route path="/handbook" element={<HandbookPage />} />
-              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            {/* 平台首页 */}
+            <Route path="/" element={<PlatformHomePage />} />
+
+            {/* 足球赛事独立子项目 */}
+            <Route path="/football/docs" element={<DocsPage />} />
+            <Route path="/football/mobile" element={<MobileFlowPage />} />
+            <Route path="/football" element={<AppLayout />}>
+              <Route index element={<Navigate to="/football/dashboard" replace />} />
+              <Route path="dashboard" element={<DashboardPage />} />
+              <Route path="season" element={<Navigate to="/football/dashboard" replace />} />
+              <Route path="competitions" element={<CompetitionsPage />} />
+              <Route path="discipline/:disciplineId?" element={<DisciplinePage />} />
+              <Route path="entries/:disciplineId?" element={<EntriesPage />} />
+              <Route path="stages/:disciplineId?" element={<StagesPage />} />
+              <Route path="bracket/:disciplineId?" element={<BracketPage />} />
+              <Route path="resources" element={<ResourcesPage />} />
+              <Route path="schedule" element={<SchedulePage />} />
+              <Route path="matches" element={<MatchResultsPage />} />
+              <Route path="matches/:matchId" element={<MatchDetailPage />} />
+              <Route path="registration" element={<RegistrationPage />} />
+              <Route path="stats" element={<StatsAwardsPage />} />
+              <Route path="awards" element={<AwardsPage />} />
+              <Route path="handbook" element={<HandbookPage />} />
+              <Route path="roster/:entryId?" element={<Navigate to="/football/registration" replace />} />
+              <Route path="publish" element={<Navigate to="/football/registration?tab=distribute" replace />} />
+              <Route path="*" element={<Navigate to="/football/dashboard" replace />} />
             </Route>
+
+            {/* 体测联赛独立子项目 */}
+            <Route path="/fitness/docs" element={<FitnessDocsPage />} />
+            <Route path="/fitness/mobile" element={<FitnessMobilePage />} />
+            <Route path="/fitness" element={<FitnessLayout />}>
+              <Route index element={<Navigate to="/fitness/dashboard" replace />} />
+              <Route path="dashboard" element={<FitnessDashboardPage />} />
+              <Route path="season" element={<FitnessSeasonPage />} />
+              <Route path="events" element={<FitnessEventsPage />} />
+              <Route path="roster" element={<FitnessRosterPage />} />
+              <Route path="schedule" element={<FitnessSchedulePage />} />
+              <Route path="scoring" element={<FitnessScoringPage />} />
+              <Route path="challenge" element={<FitnessChallengePage />} />
+              <Route path="knockout" element={<FitnessKnockoutPage />} />
+              <Route path="rankings" element={<FitnessRankingsPage />} />
+              <Route path="report" element={<FitnessReportPage />} />
+              <Route path="*" element={<Navigate to="/fitness/dashboard" replace />} />
+            </Route>
+
+            {/* 兼容原足球独立链接的重定向 */}
+            <Route path="/docs" element={<Navigate to="/football/docs" replace />} />
+            <Route path="/mobile" element={<Navigate to="/football/mobile" replace />} />
+            <Route path="/dashboard" element={<Navigate to="/football/dashboard" replace />} />
+            <Route path="/season" element={<Navigate to="/football/dashboard" replace />} />
+            <Route path="/competitions" element={<Navigate to="/football/competitions" replace />} />
+            <Route path="/discipline/*" element={<Navigate to="/football/discipline" replace />} />
+            <Route path="/entries/*" element={<Navigate to="/football/entries" replace />} />
+            <Route path="/stages/*" element={<Navigate to="/football/stages" replace />} />
+            <Route path="/bracket/*" element={<Navigate to="/football/bracket" replace />} />
+            <Route path="/resources" element={<Navigate to="/football/resources" replace />} />
+            <Route path="/schedule" element={<Navigate to="/football/schedule" replace />} />
+            <Route path="/matches/*" element={<Navigate to="/football/matches" replace />} />
+            <Route path="/registration" element={<Navigate to="/football/registration" replace />} />
+            <Route path="/stats" element={<Navigate to="/football/stats" replace />} />
+            <Route path="/awards" element={<Navigate to="/football/awards" replace />} />
+            <Route path="/handbook" element={<Navigate to="/football/handbook" replace />} />
+            <Route path="/roster/*" element={<Navigate to="/football/registration" replace />} />
+            <Route path="/publish" element={<Navigate to="/football/registration?tab=distribute" replace />} />
+
+            {/* 兜底回首页 */}
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </div>
-        <PrototypeFooter />
         <Toaster />
       </div>
     </BrowserRouter>
