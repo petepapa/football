@@ -35,6 +35,7 @@ import {
 } from "@/lib/prototypeStore";
 import { getWeekdayLabel } from "@/lib/scheduleEngine";
 import { toast } from "@/lib/toast";
+import { TeamSideBadge } from "@/components/TeamSideBadge";
 import { MobileBottomSheet, PhoneViewport } from "../PhoneChrome";
 import {
   setSelectedMobileDataTarget,
@@ -658,11 +659,13 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                   <div className="flex w-full items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-1.5 text-[13.5px] font-semibold text-[var(--m-fg)]">
                       <span className="truncate">{m.home}</span>
+                      <TeamSideBadge side="home" matchId={m.id} size="xs" />
                       <span className="shrink-0 font-mono text-[12.5px] text-[var(--m-brand-text)]">
                         {m.cardStatus === "finished"
                           ? `${m.homeScore ?? 0} : ${m.awayScore ?? 0}`
                           : "vs"}
                       </span>
+                      <TeamSideBadge side="away" matchId={m.id} size="xs" />
                       <span className="truncate">{m.away}</span>
                     </div>
 
@@ -821,11 +824,13 @@ function MatchEntryHubScreen({ ctx }: { ctx: MobileScreenContext }) {
               </span>
             </div>
 
-            <div className="mt-2.5 flex items-center justify-center gap-2.5 text-[16px] font-bold text-[var(--m-fg)]">
+            <div className="mt-2.5 flex items-center justify-center gap-2 text-[16px] font-bold text-[var(--m-fg)]">
               <span className="truncate">{match.home}</span>
+              <TeamSideBadge side="home" matchId={match.id} size="sm" />
               <span className="shrink-0 font-mono text-[14px] text-[var(--m-brand-text)]">
                 {isFinished ? `${exec?.homeScore ?? 0} : ${exec?.awayScore ?? 0}` : "vs"}
               </span>
+              <TeamSideBadge side="away" matchId={match.id} size="sm" />
               <span className="truncate">{match.away}</span>
             </div>
 
@@ -1707,7 +1712,7 @@ export const foundationScreens: MobileScreenDef[] = [
       mobileOptimization: [
         "主客左右对称双列花名册 + 球衣视觉口径：左主右客镜像排版（主队号在左、客队号在右）避免来回切换队伍；场上球员使用对应队服色实心圆号码，替补席统一使用无色灰底空心圆号码（沿用 PC 口径）以清晰区隔；点顶部「主 / 客」圆形色标可随时修改双方球衣色。",
         "阶梯式计时控制与加时规则联动（暂停 < 切节/进加时 < 本节归零 < 全部归零）：右键承接高频「开始 / 暂停 / 继续 / 开球」；左键平时为「切节」，仅当「淘汰赛 + 设项选先加时再点球 + 常规打平」时才解锁加时节次（按 extraPeriods 展开）并在末节显示「进加时」（伤停补时归属对应半场延续走表，不单设场节）。高危操作收纳至点击时钟打开的「场节与计时调整」抽屉：抽屉内全部为草稿态，可编辑 MM:SS、±1/+5 分与「本节归零」，底部明确「取消 / 保存更改」双主键，最底部独立弱化「全部归零（回到 00:00）」且有事件时二次确认仅清时钟。",
-        "替补席「极简换上」防脏数据机制：点场上球员打开 10 类快捷事件抽屉；点替补席球员不会进入记事件，而是直接打开极简「换 {球员} 上场」抽屉，点选本队任一场上球员即完成 1 步换人（场上未满编制时支持直接替补上场），彻底防止未登场球员挂统计；同时保留场上球员行内「⇄」发起向下的双向换人操作。",
+        "替补席「极简换上」防脏数据机制 + 红牌独立分区：点场上球员打开 10 类快捷事件抽屉；点替补席球员不会进入记事件，而是打开极简「换 {球员} 上场」抽屉完成 1 步换人（场上不强制满员，允许缺人少打或替补未满直接上场）。收到红牌的球员自动停止计算出场时长，并移入「已罚下」独立分区防止误换上，同时仍可点击补录罚下前的过往事件；保留场上球员行内「⇄」双向换人。",
         "个人事件抽屉支持场节与时间编辑（随时补录过往事件）：抽屉顶部为单行紧凑区（左侧分段式场节选择器 + 右侧无箭头纯数字 MM:SS 时钟胶囊），默认带入当前计时器场节与两位补零时间；裁判可在不离开弹窗的情况下直接改选场节或手动输入分:秒，灵活实现过往遗漏事件的即时补录。",
         "释放花名册视口 + 防误触完赛与退出保护：撤销底部占用空间且整场仅用一次的「取消 / 确认完赛」大按钮栏，底部仅保留单行只读最新事件播报条直达「记录」双向时间线（去除外露撤销防误触）；顶部精简为「统计 / ••• / 完赛（或保存）」，点击「完赛」弹出终场核对抽屉二次确认（含点球大战/MVP/更正原因）；保留左上角「<」返回键但若已开赛或有未提交改动必弹拦截抽屉（真机直播中禁用系统侧滑返回并支持本地草稿断点续记）；「•••」已移除检录锁定开关，仅留主客弃权与草稿清空/撤回完赛。",
       ],
@@ -1765,7 +1770,7 @@ export const foundationScreens: MobileScreenDef[] = [
         },
       ],
       dataRules: [
-        "事件写入 exact 分:秒（minute + second）与所属场节（period），统一遵循国际惯例全场累计时间（如下半场 12:00–24:00）；秒锁 2 位（00–59）、分 2–3 位，超单节提示伤停补时、超总时长+15′硬拦截；同场第 2 张黄牌自动追加「两黄变一红」。",
+        "事件写入 exact 分:秒（minute + second）与所属场节（period），统一遵循国际惯例全场累计时间（如下半场 12:00–24:00）；时间选填，秒可编辑且默认 00（只填分则记为 MM:00），极简防错底线校验（分 0–150、秒 00–59）；同场第 2 张黄牌自动追加「两黄变一红」。",
         "归零保护：若 events.length > 0，点全部归零会关闭调时抽屉并弹确认框，确认后仅重置计时器为未开赛 00:00，不清空已录入事件。",
       ],
       edgeCases: [

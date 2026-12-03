@@ -44,7 +44,6 @@ import {
   updateMatchStarters,
   usePrototypeState,
   validateMatchEventTime,
-  type EventTimeValidationResult,
   type JerseyColorKey,
   type MatchEventItem,
   type MatchEventType,
@@ -88,11 +87,8 @@ function parseTimeInputs(minStr: string, secStr: string): { minute?: number; sec
   if (!mTrim && !sTrim) return { minute: undefined, second: undefined };
   const rawMin = mTrim ? Number(mTrim) : 0;
   const minute = Number.isFinite(rawMin) ? Math.max(0, Math.round(rawMin)) : 0;
-  const rawSec = sTrim ? Number(sTrim) : undefined;
-  const second =
-    rawSec !== undefined && Number.isFinite(rawSec)
-      ? Math.min(59, Math.max(0, Math.round(rawSec)))
-      : undefined;
+  const rawSec = sTrim ? Number(sTrim) : 0;
+  const second = Number.isFinite(rawSec) ? Math.min(59, Math.max(0, Math.round(rawSec))) : 0;
   return { minute, second };
 }
 
@@ -367,6 +363,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     side: "home" | "away";
     player?: string;
     isOnField: boolean;
+    isSentOff?: boolean;
   } | null>(null);
   const [eventPeriod, setEventPeriod] = React.useState<string>("上半场");
   const [eventMinute, setEventMinute] = React.useState<string>("");
@@ -648,6 +645,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     side: "home" | "away";
     player?: string;
     isOnField: boolean;
+    isSentOff?: boolean;
   }) => {
     setEventPeriod(currentPeriodLabel);
     if (phase === "pre" && clockSec === 0) {
@@ -660,62 +658,20 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     setEventSheet(payload);
   };
 
-  const eventSheetTimeCheck = validateMatchEventTime({
-    period: eventPeriod || currentPeriodLabel,
-    minStr: eventMinute,
-    secStr: eventSecond,
-    periods,
-    periodMinutes,
-    extraPeriods,
-    extraPeriodMinutes,
-  });
+  const eventSheetTimeError = validateMatchEventTime(eventMinute, eventSecond);
+  const mobileEditTimeError = validateMatchEventTime(editMinute, editSecond);
 
-  const mobileEditTimeCheck = validateMatchEventTime({
-    period: editPeriod || currentPeriodLabel,
-    minStr: editMinute,
-    secStr: editSecond,
-    periods,
-    periodMinutes,
-    extraPeriods,
-    extraPeriodMinutes,
-  });
-
-  const renderMobileTimeNotice = (
-    check: EventTimeValidationResult,
-    periodLabel: string,
-    secStr: string,
-    onConvertMinute: (nextMin: string) => void
-  ) => {
-    const secPreview = secStr.trim() ? secStr.trim().padStart(2, "0") : "00";
-    if (check.error) {
-      return <div className="text-[10px] font-medium text-rose-500">{check.error}</div>;
+  const renderMobileTimeNotice = (errorMsg: string | undefined) => {
+    if (errorMsg) {
+      return <div className="text-[10px] font-medium text-rose-500">{errorMsg}</div>;
     }
-    return (
-      <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
-        <span className="text-[var(--m-fg-muted)]">
-          {periodLabel}累计：{String(check.periodStartMinute).padStart(2, "0")}:00–
-          {String(check.periodEndMinute).padStart(2, "0")}:00
-        </span>
-        {check.suggestedCumulativeMinute !== undefined && (
-          <button
-            type="button"
-            onClick={() => onConvertMinute(String(check.suggestedCumulativeMinute))}
-            className="rounded border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--m-amber-text)]"
-          >
-            转为累计 {String(check.suggestedCumulativeMinute).padStart(2, "0")}:{secPreview}
-          </button>
-        )}
-        {check.overtimeHint && (
-          <span className="font-medium text-[var(--m-amber-text)]">{check.overtimeHint}</span>
-        )}
-      </div>
-    );
+    return null;
   };
 
   const handleRecordEvent = (type: MatchEventType) => {
     if (!eventSheet || !match) return;
-    if (eventSheetTimeCheck.error) {
-      toast.warning(eventSheetTimeCheck.error);
+    if (eventSheetTimeError) {
+      toast.warning(eventSheetTimeError);
       return;
     }
     const { side, player } = eventSheet;
@@ -995,8 +951,8 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
   };
 
   const saveEditEvent = (evId: string) => {
-    if (mobileEditTimeCheck.error) {
-      toast.warning(mobileEditTimeCheck.error);
+    if (mobileEditTimeError) {
+      toast.warning(mobileEditTimeError);
       return;
     }
     const { minute: minVal, second: secVal } = parseTimeInputs(editMinute, editSecond);
@@ -1180,19 +1136,37 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     const roster = isHome ? homeRoster : awayRoster;
     const jersey = isHome ? homeJerseyMeta : awayJerseyMeta;
     const starters = isHome ? homeStarters : awayStarters;
-    const onFieldSet = getEffectiveOnField(side);
-    const onFieldStudents = roster.filter((s) => onFieldSet.has(playerLabel(s)));
-    const benchStudents = roster.filter((s) => !onFieldSet.has(playerLabel(s)));
     const isEditingStarters = editStartersSide === side;
     const isSwappingThisSide = swapState?.side === side;
+    const redCardedSet = new Set(
+      events
+        .filter((e) => e.team === side && e.type === "red" && e.player)
+        .map((e) => e.player!)
+    );
+    const onFieldSet = getEffectiveOnField(side);
+    const onFieldStudents = roster.filter((s) => {
+      const label = playerLabel(s);
+      return isEditingStarters
+        ? starters.includes(label)
+        : !redCardedSet.has(label) && onFieldSet.has(label);
+    });
+    const benchStudents = roster.filter((s) => {
+      const label = playerLabel(s);
+      return isEditingStarters
+        ? !starters.includes(label)
+        : !redCardedSet.has(label) && !onFieldSet.has(label);
+    });
+    const sentOffStudents = isEditingStarters
+      ? []
+      : roster.filter((s) => redCardedSet.has(playerLabel(s)));
 
-    const renderPlayerRow = (s: Student, isOnField: boolean) => {
+    const renderPlayerRow = (s: Student, isOnField: boolean, isSentOff = false) => {
       const label = playerLabel(s);
       const fullMvp = `${teamName} · ${label}`;
       const isMvp = mvp === fullMvp;
       const isStarter = starters.includes(label);
       const isSwapSource = isSwappingThisSide && swapState?.outPlayer === label;
-      const canSwapIn = isSwappingThisSide && !isOnField;
+      const canSwapIn = isSwappingThisSide && !isOnField && !isSentOff;
 
       // 仅汇总显示进球小足球与红黄牌方块
       const badgeEvents = events.filter(
@@ -1223,6 +1197,11 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
         <div className={`min-w-0 flex-1 ${!isHome ? "text-right" : ""}`}>
           <div className={`flex items-center gap-1 ${!isHome ? "flex-row-reverse" : ""}`}>
             <span className="truncate text-[11.5px] font-medium text-[var(--m-fg)]">{s.name}</span>
+            {isSentOff && (
+              <span className="shrink-0 rounded bg-rose-500/15 px-1 text-[8.5px] font-semibold text-rose-500">
+                罚下
+              </span>
+            )}
             {isMvp && <Star className="h-2.5 w-2.5 shrink-0 fill-amber-400 text-amber-500" />}
           </div>
           {badgeEvents.length > 0 && (
@@ -1293,6 +1272,10 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
             }
             if (isSwapSource) {
               setSwapState(null);
+              return;
+            }
+            if (isSentOff) {
+              openEventSheet({ side, player: label, isOnField: false, isSentOff: true });
               return;
             }
             if (!isOnField) {
@@ -1392,6 +1375,16 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                 </div>
                 <div className="divide-y divide-[var(--m-border-subtle)] opacity-85">
                   {benchStudents.map((s) => renderPlayerRow(s, false))}
+                </div>
+              </>
+            )}
+            {sentOffStudents.length > 0 && (
+              <>
+                <div className="border-y border-[var(--m-border-subtle)] bg-rose-500/5 px-2 py-0.5 text-[9.5px] font-medium text-rose-500">
+                  已罚下 ({sentOffStudents.length})
+                </div>
+                <div className="divide-y divide-[var(--m-border-subtle)] opacity-70">
+                  {sentOffStudents.map((s) => renderPlayerRow(s, false, true))}
                 </div>
               </>
             )}
@@ -1498,12 +1491,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                           />
                         </div>
                       </div>
-                      {renderMobileTimeNotice(
-                        mobileEditTimeCheck,
-                        editPeriod || currentPeriodLabel,
-                        editSecond,
-                        (nextMin) => setEditMinute(nextMin)
-                      )}
+                      {renderMobileTimeNotice(mobileEditTimeError)}
 
                       {ev.type !== "sub" && (
                         <div className="grid grid-cols-2 gap-1.5">
@@ -2402,13 +2390,14 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                   />
                 </div>
               </div>
-              {renderMobileTimeNotice(
-                eventSheetTimeCheck,
-                eventPeriod || currentPeriodLabel,
-                eventSecond,
-                (nextMin) => setEventMinute(nextMin)
-              )}
+              {renderMobileTimeNotice(eventSheetTimeError)}
             </div>
+
+            {eventSheet.isSentOff && (
+              <div className="rounded-lg border border-rose-400/40 bg-rose-500/10 px-2.5 py-1.5 text-[10.5px] text-rose-500">
+                该球员本场已红牌罚下并停止计算后续出场时长，仅建议补录其罚下前的过往事件。
+              </div>
+            )}
 
             <div>
               <div className="mb-1.5 text-[10.5px] font-medium text-[var(--m-fg-muted)]">

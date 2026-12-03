@@ -29,6 +29,7 @@ import {
   type PreviewPlan,
 } from "@/lib/scheduleEngine";
 import { toast } from "@/lib/toast";
+import { TeamSideBadge } from "@/components/TeamSideBadge";
 import { MobileBottomSheet, PhoneViewport } from "../PhoneChrome";
 import {
   setSelectedMobileMatchId,
@@ -132,9 +133,11 @@ function PendingScheduleScreen({ ctx }: { ctx: MobileScreenContext }) {
                 <div className="flex w-full items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5 text-[13.5px] font-semibold text-[var(--m-fg)]">
                     <span className="truncate">{m.home}</span>
+                    <TeamSideBadge side="home" matchId={m.id} size="xs" />
                     <span className="shrink-0 font-mono text-[12.5px] text-[var(--m-brand-text)]">
                       vs
                     </span>
+                    <TeamSideBadge side="away" matchId={m.id} size="xs" />
                     <span className="truncate">{m.away}</span>
                   </div>
 
@@ -332,9 +335,11 @@ function EditMatchScheduleScreen({ ctx }: { ctx: MobileScreenContext }) {
                 {hasExistingSchedule ? `${match.date} ${match.time} ${match.venue}` : "未排期"}
               </span>
             </div>
-            <div className="mt-1.5 flex items-center gap-2 text-[15px] font-semibold text-[var(--m-fg)]">
+            <div className="mt-1.5 flex items-center gap-1.5 text-[15px] font-semibold text-[var(--m-fg)]">
               <span>{match.home}</span>
-              <span className="text-[12.5px] text-[var(--m-fg-faint)]">vs</span>
+              <TeamSideBadge side="home" matchId={match.id} size="sm" />
+              <span className="mx-0.5 text-[12.5px] text-[var(--m-fg-faint)]">vs</span>
+              <TeamSideBadge side="away" matchId={match.id} size="sm" />
               <span>{match.away}</span>
             </div>
           </div>
@@ -794,8 +799,12 @@ function RescheduleScreen({ ctx }: { ctx: MobileScreenContext }) {
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-[13px] font-semibold text-[var(--m-fg)]">
-                    {p.match.home} vs {p.match.away}
+                  <span className="flex min-w-0 items-center gap-1 text-[13px] font-semibold text-[var(--m-fg)]">
+                    <span className="truncate">{p.match.home}</span>
+                    <TeamSideBadge side="home" matchId={p.match.id} size="xs" />
+                    <span className="text-[11px] font-normal text-[var(--m-fg-muted)]">vs</span>
+                    <TeamSideBadge side="away" matchId={p.match.id} size="xs" />
+                    <span className="truncate">{p.match.away}</span>
                   </span>
                   <span className="shrink-0 text-[11px] font-medium text-[var(--m-fg-muted)]">
                     {p.newDate} {p.newTime} · {p.newVenue}

@@ -59,7 +59,6 @@ import {
   updateMatchStarters,
   usePrototypeState,
   validateMatchEventTime,
-  type EventTimeValidationResult,
   type JerseyColorKey,
   type MatchEventItem,
   type MatchEventType,
@@ -74,11 +73,8 @@ function parseTimeFields(
   if (!mTrim && !sTrim) return { minute: undefined, second: undefined };
   const rawMin = mTrim ? Number(mTrim) : 0;
   const minute = Number.isFinite(rawMin) ? Math.max(0, Math.round(rawMin)) : 0;
-  const rawSec = sTrim ? Number(sTrim) : undefined;
-  const second =
-    rawSec !== undefined && Number.isFinite(rawSec)
-      ? Math.min(59, Math.max(0, Math.round(rawSec)))
-      : undefined;
+  const rawSec = sTrim ? Number(sTrim) : 0;
+  const second = Number.isFinite(rawSec) ? Math.min(59, Math.max(0, Math.round(rawSec))) : 0;
   return { minute, second };
 }
 import { toast } from "@/lib/toast";
@@ -534,66 +530,23 @@ export function MatchDetailPage() {
     setEventModalOpen(true);
   };
 
-  const modalTimeCheck = validateMatchEventTime({
-    period: modalPeriod || (periodOptions[0] ?? "上半场"),
-    minStr: modalMinute,
-    secStr: modalSecond,
-    periods: periodsCount,
-    periodMinutes,
-    extraPeriods: extraPeriodsCount,
-    extraPeriodMinutes,
-  });
+  const modalTimeError = validateMatchEventTime(modalMinute, modalSecond);
+  const editTimeError = validateMatchEventTime(editMinute, editSecond);
 
-  const editTimeCheck = validateMatchEventTime({
-    period: editPeriod || (periodOptions[0] ?? "上半场"),
-    minStr: editMinute,
-    secStr: editSecond,
-    periods: periodsCount,
-    periodMinutes,
-    extraPeriods: extraPeriodsCount,
-    extraPeriodMinutes,
-  });
-
-  const renderEventTimeNotice = (
-    check: EventTimeValidationResult,
-    periodLabel: string,
-    secStr: string,
-    onConvertMinute: (nextMin: string) => void
-  ) => {
-    const secPreview = secStr.trim() ? secStr.trim().padStart(2, "0") : "00";
-    if (check.error) {
-      return <div className="text-[11px] font-medium text-destructive">{check.error}</div>;
+  const renderEventTimeNotice = (errorMsg: string | undefined) => {
+    if (errorMsg) {
+      return <div className="text-[11px] font-medium text-destructive">{errorMsg}</div>;
     }
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <span className="text-muted-foreground">
-          {periodLabel}累计参考：{String(check.periodStartMinute).padStart(2, "0")}:00–
-          {String(check.periodEndMinute).padStart(2, "0")}:00（含伤停补时，上限{" "}
-          {check.hardMaxMinute}′）
-        </span>
-        {check.suggestedCumulativeMinute !== undefined && (
-          <button
-            type="button"
-            onClick={() => onConvertMinute(String(check.suggestedCumulativeMinute))}
-            className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10.5px] font-medium text-amber-800 hover:bg-amber-100"
-          >
-            <span>
-              {periodLabel}从 {check.periodStartMinute}:00 续计，转为{" "}
-              {String(check.suggestedCumulativeMinute).padStart(2, "0")}:{secPreview}？
-            </span>
-            <span className="font-semibold underline">一键换算</span>
-          </button>
-        )}
-        {check.overtimeHint && (
-          <span className="font-medium text-amber-700">{check.overtimeHint}</span>
-        )}
+      <div className="text-[10.5px] text-muted-foreground">
+        选填 · 国际惯例累计时间（只填分则秒默认 00，分 0–150 · 秒 00–59，不卡伤停补时）
       </div>
     );
   };
 
   const recordModalEvent = (type: MatchEventType) => {
-    if (modalTimeCheck.error) {
-      toast.warning(modalTimeCheck.error);
+    if (modalTimeError) {
+      toast.warning(modalTimeError);
       return;
     }
     const team = modalTeam;
@@ -667,8 +620,8 @@ export function MatchDetailPage() {
         return;
       }
     }
-    if (editTimeCheck.error) {
-      toast.warning(editTimeCheck.error);
+    if (editTimeError) {
+      toast.warning(editTimeError);
       return;
     }
     const { minute: minVal, second: secVal } = parseTimeFields(editMinute, editSecond);
@@ -889,18 +842,29 @@ export function MatchDetailPage() {
     const isEditingStarters = editStartersSide === side;
     const isSwappingThisSide = pcSwapState?.side === side;
 
-    const onFieldStudents = roster.filter((s) =>
-      isEditingStarters
-        ? startersList.includes(`${s.number}号 ${s.name}`)
-        : playInfo.onField.has(`${s.number}号 ${s.name}`)
-    );
-    const benchStudents = roster.filter((s) =>
-      isEditingStarters
-        ? !startersList.includes(`${s.number}号 ${s.name}`)
-        : !playInfo.onField.has(`${s.number}号 ${s.name}`)
+    const redCardedSet = new Set(
+      events
+        .filter((e) => e.team === side && e.type === "red" && e.player)
+        .map((e) => e.player!)
     );
 
-    const renderStudentRow = (s: Student, isOnField: boolean) => {
+    const onFieldStudents = roster.filter((s) => {
+      const label = `${s.number}号 ${s.name}`;
+      return isEditingStarters
+        ? startersList.includes(label)
+        : !redCardedSet.has(label) && playInfo.onField.has(label);
+    });
+    const benchStudents = roster.filter((s) => {
+      const label = `${s.number}号 ${s.name}`;
+      return isEditingStarters
+        ? !startersList.includes(label)
+        : !redCardedSet.has(label) && !playInfo.onField.has(label);
+    });
+    const sentOffStudents = isEditingStarters
+      ? []
+      : roster.filter((s) => redCardedSet.has(`${s.number}号 ${s.name}`));
+
+    const renderStudentRow = (s: Student, isOnField: boolean, isSentOff = false) => {
       const label = `${s.number}号 ${s.name}`;
       const fullMvp = `${teamName} · ${label}`;
       const cardStat = suspensionStats.get(`${teamName}|${label}`);
@@ -909,7 +873,7 @@ export function MatchDetailPage() {
       const isStarter = startersList.includes(label);
       const playedSec = playInfo.secondsMap[label] ?? 0;
       const isSwapSource = isSwappingThisSide && pcSwapState?.outPlayer === label;
-      const canSwapIn = isSwappingThisSide && !isOnField;
+      const canSwapIn = isSwappingThisSide && !isOnField && !isSentOff;
 
       const playerBadgeEvents = events.filter(
         (e) =>
@@ -954,6 +918,11 @@ export function MatchDetailPage() {
             {isStarter && (
               <span className="rounded bg-primary/10 px-1 py-0.2 text-[9.5px] font-medium text-primary">
                 首
+              </span>
+            )}
+            {isSentOff && (
+              <span className="rounded bg-red-600/15 px-1.5 py-0.2 text-[9.5px] font-semibold text-red-700 dark:text-red-300">
+                已罚下
               </span>
             )}
             {s.captain && (
@@ -1215,6 +1184,16 @@ export function MatchDetailPage() {
                   </div>
                   <div className="divide-y opacity-85">
                     {benchStudents.map((s) => renderStudentRow(s, false))}
+                  </div>
+                </>
+              )}
+              {sentOffStudents.length > 0 && (
+                <>
+                  <div className="border-y bg-red-500/5 px-3 py-1 text-[10.5px] font-medium text-red-700 dark:text-red-300">
+                    已罚下（{sentOffStudents.length} 人 · 停表且不可换上，点 + 仍可补录罚下前事件）
+                  </div>
+                  <div className="divide-y opacity-75">
+                    {sentOffStudents.map((s) => renderStudentRow(s, false, true))}
                   </div>
                 </>
               )}
@@ -1735,12 +1714,7 @@ export function MatchDetailPage() {
                                       })}
                                     </Select>
                                   </div>
-                                  {renderEventTimeNotice(
-                                    editTimeCheck,
-                                    editPeriod || (periodOptions[0] ?? "上半场"),
-                                    editSecond,
-                                    (nextMin) => setEditMinute(nextMin)
-                                  )}
+                                  {renderEventTimeNotice(editTimeError)}
                                   <div className="flex items-center justify-end gap-1">
                                     <Button
                                       size="sm"
@@ -1846,12 +1820,7 @@ export function MatchDetailPage() {
                                       )}
                                   </Select>
                                 </div>
-                                {renderEventTimeNotice(
-                                  editTimeCheck,
-                                  editPeriod || (periodOptions[0] ?? "上半场"),
-                                  editSecond,
-                                  (nextMin) => setEditMinute(nextMin)
-                                )}
+                                {renderEventTimeNotice(editTimeError)}
                                 <div className="flex items-center justify-between gap-2">
                                   <Input
                                     value={editPlayer}
@@ -2340,13 +2309,17 @@ export function MatchDetailPage() {
                   <span className="text-muted-foreground">秒</span>
                 </div>
               </div>
-              {renderEventTimeNotice(
-                modalTimeCheck,
-                modalPeriod || (periodOptions[0] ?? "上半场"),
-                modalSecond,
-                (nextMin) => setModalMinute(nextMin)
-              )}
+              {renderEventTimeNotice(modalTimeError)}
             </div>
+
+            {modalPlayer.trim() &&
+              events.some(
+                (e) => e.team === modalTeam && e.player === modalPlayer.trim() && e.type === "red"
+              ) && (
+                <div className="rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+                  该球员本场已红牌罚下并停止计算后续出场时长，当前仅建议补录其罚下前的历史事件。
+                </div>
+              )}
 
             {/* 射门与得分 */}
             <div className="grid gap-1.5">

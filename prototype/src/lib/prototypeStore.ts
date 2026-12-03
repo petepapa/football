@@ -263,109 +263,30 @@ export function getPeriodDurationSeconds(
   return Math.max(1, extraPeriodMinutes || 5) * 60;
 }
 
-export interface EventTimeValidationResult {
-  periodStartMinute: number;
-  periodEndMinute: number;
-  hardMaxMinute: number;
-  error?: string;
-  overtimeHint?: string;
-  suggestedCumulativeMinute?: number;
-}
-
-/** 校验比赛事件输入时间（秒锁 00–59、分支持 2–3 位、伤停补时软提醒 + 离谱值硬拦截 + 累计时间一键换算） */
-export function validateMatchEventTime(params: {
-  period: string;
-  minStr: string;
-  secStr: string;
-  periods: number;
-  periodMinutes: number;
-  extraPeriods?: number;
-  extraPeriodMinutes?: number;
-}): EventTimeValidationResult {
-  const {
-    period,
-    minStr,
-    secStr,
-    periods,
-    periodMinutes,
-    extraPeriods = 0,
-    extraPeriodMinutes = 5,
-  } = params;
-  const regPeriods = Math.max(1, periods || 2);
-  const regMin = Math.max(1, periodMinutes || 15);
-  const extraMin = Math.max(1, extraPeriodMinutes || 5);
-  const pIdx = resolvePeriodIndex(period, regPeriods);
-
-  const periodStartMinute = Math.round(
-    getPeriodStartSeconds(pIdx, regPeriods, regMin, extraMin) / 60
-  );
-  const periodDurationMinute = Math.round(
-    getPeriodDurationSeconds(pIdx, regPeriods, regMin, extraMin) / 60
-  );
-  const periodEndMinute = periodStartMinute + periodDurationMinute;
-  const totalMaxMinutes =
-    regPeriods * regMin + Math.max(0, extraPeriods) * extraMin;
-  const hardMaxMinute = Math.max(periodEndMinute, totalMaxMinutes) + 15;
-
+/** 校验比赛事件输入时间（极简防手抖兜底：秒锁 00–59、分允许 0–150、全留空合法） */
+export function validateMatchEventTime(
+  minStr: string,
+  secStr: string
+): string | undefined {
   const mTrim = minStr.trim();
   const sTrim = secStr.trim();
-  if (!mTrim && !sTrim) {
-    return { periodStartMinute, periodEndMinute, hardMaxMinute };
-  }
+  if (!mTrim && !sTrim) return undefined;
 
   if (sTrim) {
     const rawSec = Number(sTrim);
     if (!Number.isFinite(rawSec) || rawSec < 0 || rawSec > 59 || !Number.isInteger(rawSec)) {
-      return {
-        periodStartMinute,
-        periodEndMinute,
-        hardMaxMinute,
-        error: "秒数须在 00–59 之间",
-      };
+      return "秒数须在 00–59 之间";
     }
   }
 
-  const rawMin = mTrim ? Number(mTrim) : 0;
-  if (!Number.isFinite(rawMin) || rawMin < 0 || !Number.isInteger(rawMin)) {
-    return {
-      periodStartMinute,
-      periodEndMinute,
-      hardMaxMinute,
-      error: "分钟须为非负整数",
-    };
-  }
-
-  if (rawMin > hardMaxMinute) {
-    return {
-      periodStartMinute,
-      periodEndMinute,
-      hardMaxMinute,
-      error: `超出本场最大允许时间（上限 ${hardMaxMinute}′，含伤停补时冗余）`,
-    };
-  }
-
-  let suggestedCumulativeMinute: number | undefined;
-  if (pIdx > 0 && mTrim && rawMin < periodStartMinute) {
-    const candidate = periodStartMinute + rawMin;
-    if (candidate <= hardMaxMinute) {
-      suggestedCumulativeMinute = candidate;
+  if (mTrim) {
+    const rawMin = Number(mTrim);
+    if (!Number.isFinite(rawMin) || rawMin < 0 || rawMin > 150 || !Number.isInteger(rawMin)) {
+      return "分钟须在 0–150 之间";
     }
   }
 
-  const secVal = sTrim ? Number(sTrim) : 0;
-  const isOverPeriodEnd =
-    rawMin > periodEndMinute || (rawMin === periodEndMinute && secVal > 0);
-  const overtimeHint = isOverPeriodEnd
-    ? `超出${period}常规节点 ${periodEndMinute}:00，将按伤停补时记录`
-    : undefined;
-
-  return {
-    periodStartMinute,
-    periodEndMinute,
-    hardMaxMinute,
-    overtimeHint,
-    suggestedCumulativeMinute,
-  };
+  return undefined;
 }
 
 /** 根据首发名单与换人/红牌时间线自动计算每位学生的实际出场时长（支持重复上下场） */

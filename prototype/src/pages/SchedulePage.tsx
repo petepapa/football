@@ -15,6 +15,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { TeamSideBadge } from "@/components/TeamSideBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -497,9 +498,11 @@ export function SchedulePage() {
           <MapPin className="h-3 w-3 shrink-0" />
           {m.venue ?? "未定场地"}
         </div>
-        <div className="flex-1 text-[12.5px]">
+        <div className="flex flex-1 items-center gap-1.5 text-[12.5px]">
           <span className="font-medium">{m.home}</span>
-          <span className="mx-1.5 text-muted-foreground">vs</span>
+          <TeamSideBadge side="home" matchId={m.id} size="sm" />
+          <span className="mx-0.5 text-muted-foreground">vs</span>
+          <TeamSideBadge side="away" matchId={m.id} size="sm" />
           <span className="font-medium">{m.away}</span>
         </div>
         <span className="text-[11px] text-muted-foreground">
@@ -708,9 +711,11 @@ export function SchedulePage() {
                           {m ? (
                             <div className="grid gap-2">
                               <div className="flex items-center justify-between gap-2">
-                                <div className="text-[13px]">
+                                <div className="flex items-center gap-1.5 text-[13px]">
                                   <span className="font-semibold">{m.home}</span>
-                                  <span className="mx-1.5 text-[11px] text-muted-foreground">vs</span>
+                                  <TeamSideBadge side="home" matchId={m.id} size="sm" />
+                                  <span className="mx-0.5 text-[11px] text-muted-foreground">vs</span>
+                                  <TeamSideBadge side="away" matchId={m.id} size="sm" />
                                   <span className="font-semibold">{m.away}</span>
                                 </div>
                                 <Badge variant="outline" className="font-mono text-[10px]">
@@ -791,9 +796,11 @@ export function SchedulePage() {
                                 {m.date ? `${m.date} ${m.time}` : "未排期"}
                               </span>
                               <span className="w-[62px] text-[11px] text-muted-foreground">{m.venue ?? "—"}</span>
-                              <span className="flex-1">
+                              <span className="flex flex-1 items-center gap-1.5">
                                 <strong className="font-medium">{m.home}</strong>
-                                <span className="mx-1.5 text-muted-foreground">vs</span>
+                                <TeamSideBadge side="home" matchId={m.id} size="sm" />
+                                <span className="mx-0.5 text-muted-foreground">vs</span>
+                                <TeamSideBadge side="away" matchId={m.id} size="sm" />
                                 <strong className="font-medium">{m.away}</strong>
                               </span>
                               {(() => {

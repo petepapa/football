@@ -23,6 +23,7 @@ import {
   usePrototypeState,
 } from "@/lib/prototypeStore";
 import { toast } from "@/lib/toast";
+import { TeamSideBadge } from "@/components/TeamSideBadge";
 import { MobileBottomSheet, PhoneViewport } from "../PhoneChrome";
 import {
   setSelectedMobileMatchEntryMode,
@@ -403,6 +404,13 @@ function MobileBracketTree({
                             }`}
                           >
                             <span className="flex min-w-0 items-center gap-1">
+                              {row.name !== "轮空" && (
+                                <TeamSideBadge
+                                  side={rIdx === 0 ? "home" : "away"}
+                                  matchId={m.id}
+                                  size="xs"
+                                />
+                              )}
                               <span className="truncate">{row.name}</span>
                               {isSeed && !finished && (
                                 <span className="shrink-0 rounded bg-[var(--m-amber-soft)] px-1 text-[8px] font-semibold text-[var(--m-amber-text)]">
@@ -1450,11 +1458,13 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
               <div className="text-[11px] font-semibold text-[var(--m-brand-text)]">
                 {currentDiscipline.name} · {previewMatch.round}
               </div>
-              <div className="mt-2 flex items-center justify-center gap-2 text-[14px] font-bold text-[var(--m-fg)]">
+              <div className="mt-2 flex items-center justify-center gap-1.5 text-[14px] font-bold text-[var(--m-fg)]">
                 <span>{previewMatch.home}</span>
-                <span className="text-[11px] font-normal text-[var(--m-fg-muted)]">
+                <TeamSideBadge side="home" matchId={previewMatch.id} size="sm" />
+                <span className="mx-0.5 text-[11px] font-normal text-[var(--m-fg-muted)]">
                   vs
                 </span>
+                <TeamSideBadge side="away" matchId={previewMatch.id} size="sm" />
                 <span>{previewMatch.away}</span>
               </div>
               <div className="mt-2 text-[11px] text-[var(--m-fg-muted)]">
@@ -1667,9 +1677,12 @@ function KnockoutBracketBrowser({
                   <div className="text-[10.5px] font-medium text-[var(--m-brand-text)]">
                     {m.round} · #{m.code}
                   </div>
-                  <div className="mt-0.5 truncate text-[13px] font-semibold text-[var(--m-fg)]">
-                    {m.home} <span className="font-normal text-[var(--m-fg-muted)]">vs</span>{" "}
-                    {m.away}
+                  <div className="mt-0.5 flex items-center gap-1.5 truncate text-[13px] font-semibold text-[var(--m-fg)]">
+                    <span className="truncate">{m.home}</span>
+                    <TeamSideBadge side="home" matchId={m.id} size="xs" />
+                    <span className="font-normal text-[var(--m-fg-muted)]">vs</span>
+                    <TeamSideBadge side="away" matchId={m.id} size="xs" />
+                    <span className="truncate">{m.away}</span>
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">

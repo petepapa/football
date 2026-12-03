@@ -12,6 +12,7 @@ import {
   Printer,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { TeamSideBadge } from "@/components/TeamSideBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Select } from "@/components/ui/input";
@@ -152,9 +153,11 @@ export function MatchResultsPage() {
           {formatStageRound(m)}
         </TableCell>
         <TableCell>
-          <div className="flex items-center gap-2 text-[13px]">
+          <div className="flex items-center gap-1.5 text-[13px]">
             <span className="font-semibold">{m.home}</span>
-            <span className="text-[11px] text-muted-foreground">vs</span>
+            <TeamSideBadge side="home" matchId={m.id} size="sm" />
+            <span className="mx-0.5 text-[11px] text-muted-foreground">vs</span>
+            <TeamSideBadge side="away" matchId={m.id} size="sm" />
             <span className="font-semibold">{m.away}</span>
           </div>
         </TableCell>
@@ -440,9 +443,11 @@ export function MatchResultsPage() {
                               {formatStageRound(m)}
                             </TableCell>
                             <TableCell>
-                              <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+                              <div className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
                                 <span>{m.home}</span>
-                                <span className="text-[11px]">vs</span>
+                                <TeamSideBadge side="home" matchId={m.id} size="sm" />
+                                <span className="mx-0.5 text-[11px]">vs</span>
+                                <TeamSideBadge side="away" matchId={m.id} size="sm" />
                                 <span>{m.away}</span>
                               </div>
                             </TableCell>

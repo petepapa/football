@@ -2,6 +2,7 @@ import * as React from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeftRight, CalendarDays, Check, ChevronRight, Grid3X3, List, MapPin, SlidersHorizontal, Trophy } from "lucide-react";
 import { DisciplineSwitcher } from "@/components/layout/DisciplineSwitcher";
+import { TeamSideBadge } from "@/components/TeamSideBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -93,6 +94,7 @@ function MatchCard({
                     {slotNo}
                   </span>
                 )}
+                {team !== "轮空" && <TeamSideBadge side={side} matchId={m.id} size="xs" />}
                 <span className="truncate">{team}</span>
               </span>
               {seedSet.includes(team) && !isPendingSlot(team) && (
@@ -736,12 +738,18 @@ export function BracketPage() {
                                         <Badge variant="outline" className="min-w-[44px] justify-center font-mono text-[10.5px]">
                                           场{m.code}
                                         </Badge>
-                                        <span className={cn("font-medium", isPendingSlot(m.home) && "text-muted-foreground")}>
-                                          {m.home}
+                                        <span className="inline-flex items-center gap-1.5">
+                                          <span className={cn("font-medium", isPendingSlot(m.home) && "text-muted-foreground")}>
+                                            {m.home}
+                                          </span>
+                                          <TeamSideBadge side="home" matchId={m.id} size="sm" />
                                         </span>
                                         <span className="text-[11px] text-muted-foreground">vs</span>
-                                        <span className={cn("font-medium", isPendingSlot(m.away) && "text-muted-foreground")}>
-                                          {m.away}
+                                        <span className="inline-flex items-center gap-1.5">
+                                          <TeamSideBadge side="away" matchId={m.id} size="sm" />
+                                          <span className={cn("font-medium", isPendingSlot(m.away) && "text-muted-foreground")}>
+                                            {m.away}
+                                          </span>
                                         </span>
                                       </div>
                                       <div className="flex flex-wrap items-center gap-4 text-[11.5px] text-muted-foreground">
@@ -1013,12 +1021,18 @@ export function BracketPage() {
                                         <Badge variant="outline" className="min-w-[44px] justify-center font-mono text-[10.5px]">
                                           场{m.code}
                                         </Badge>
-                                        <span className={cn("font-medium", isPendingSlot(m.home) && "text-muted-foreground")}>
-                                          {m.home}
+                                        <span className="inline-flex items-center gap-1.5">
+                                          <span className={cn("font-medium", isPendingSlot(m.home) && "text-muted-foreground")}>
+                                            {m.home}
+                                          </span>
+                                          <TeamSideBadge side="home" matchId={m.id} size="sm" />
                                         </span>
                                         <span className="text-[11px] text-muted-foreground">vs</span>
-                                        <span className={cn("font-medium", isPendingSlot(m.away) && "text-muted-foreground")}>
-                                          {m.away}
+                                        <span className="inline-flex items-center gap-1.5">
+                                          <TeamSideBadge side="away" matchId={m.id} size="sm" />
+                                          <span className={cn("font-medium", isPendingSlot(m.away) && "text-muted-foreground")}>
+                                            {m.away}
+                                          </span>
                                         </span>
                                       </div>
                                       <div className="flex flex-wrap items-center gap-4 text-[11.5px] text-muted-foreground">
