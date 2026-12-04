@@ -2,6 +2,23 @@ import * as React from "react";
 
 export type MobileMatchEntryMode = "live" | "ocr" | "quick";
 
+export interface MobileOcrSkippedNotice {
+  id: string;
+  scope: "starter" | "event" | "score" | "mvp";
+  rowSeq?: number;
+  title: string;
+  reason: string;
+}
+
+export interface MobileOcrImportPayload {
+  matchId: string;
+  summaryText: string;
+  skippedNotices: MobileOcrSkippedNotice[];
+  paperHomeScore?: number;
+  paperAwayScore?: number;
+  nonce: number;
+}
+
 export interface MobileDataTarget {
   disciplineId: string;
   segment?: "standings" | "bracket" | "scorers" | "stats";
@@ -11,6 +28,7 @@ export interface MobileDataTarget {
 let selectedMobileMatchId = "m19";
 let selectedMobileEntryMode: MobileMatchEntryMode = "live";
 let selectedMobileDataTarget: MobileDataTarget | null = null;
+let mobileOcrImportPayload: MobileOcrImportPayload | null = null;
 const listeners = new Set<() => void>();
 
 export function setSelectedMobileMatchId(matchId: string) {
@@ -56,6 +74,23 @@ export function useSelectedMobileMatchEntryMode(): MobileMatchEntryMode {
   const [val, setVal] = React.useState<MobileMatchEntryMode>(selectedMobileEntryMode);
   React.useEffect(() => {
     const fn = () => setVal(selectedMobileEntryMode);
+    listeners.add(fn);
+    return () => {
+      listeners.delete(fn);
+    };
+  }, []);
+  return val;
+}
+
+export function setMobileOcrImportPayload(payload: MobileOcrImportPayload | null) {
+  mobileOcrImportPayload = payload;
+  listeners.forEach((fn) => fn());
+}
+
+export function useMobileOcrImportPayload(): MobileOcrImportPayload | null {
+  const [val, setVal] = React.useState<MobileOcrImportPayload | null>(mobileOcrImportPayload);
+  React.useEffect(() => {
+    const fn = () => setVal(mobileOcrImportPayload);
     listeners.add(fn);
     return () => {
       listeners.delete(fn);

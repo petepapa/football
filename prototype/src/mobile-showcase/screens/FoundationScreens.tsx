@@ -46,6 +46,7 @@ import {
 import { DataFoundationScreen, MatchBracketMobileScreen } from "./DataMobileScreen";
 import type { MobileScreenContext, MobileScreenDef } from "../types";
 import { MatchLiveMobileScreen } from "./MatchLiveMobileScreen";
+import { OcrReviewMobileScreen } from "./OcrReviewMobileScreen";
 
 /** F-01 首页：直连 PC prototypeStore 实时数据 */
 function HomeFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
@@ -883,7 +884,7 @@ function MatchEntryHubScreen({ ctx }: { ctx: MobileScreenContext }) {
                 onClick={() => {
                   setSelectedMobileMatchId(match.id);
                   setSelectedMobileMatchEntryMode("ocr");
-                  ctx.navigate("F-05", "push");
+                  ctx.navigate("F-05B", "push");
                 }}
                 className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--m-border)] bg-[var(--m-surface)] p-4 text-left transition-colors active:bg-[var(--m-subtle)]"
               >
@@ -943,7 +944,7 @@ function MatchEntryHubScreen({ ctx }: { ctx: MobileScreenContext }) {
                 onClick={() => {
                   setSelectedMobileMatchId(match.id);
                   setSelectedMobileMatchEntryMode("ocr");
-                  ctx.navigate("F-05", "push");
+                  ctx.navigate("F-05B", "push");
                 }}
                 className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--m-border)] bg-[var(--m-surface)] p-4 text-left transition-colors active:bg-[var(--m-subtle)]"
               >
@@ -1684,17 +1685,69 @@ export const foundationScreens: MobileScreenDef[] = [
         },
         {
           trigger: "点击「拍照识别录入」卡片",
-          action: "写入 entryMode='ocr' 并向左滑入 F-05，自动填充识别草稿供核对提交",
+          action: "拍照识别后：无异常直达 F-05（顶部自动淡出浮层提示）；有需核对项时进入 F-05B 拍照识别核对页",
           transition: "push",
-          targetScreenId: "F-05",
-          targetLabel: "F-05 现场执裁（识图核对）",
+          targetScreenId: "F-05B",
+          targetLabel: "F-05B 拍照识别核对",
         },
       ],
       dataRules: [
-        "通过 selectedMobileMatchId 读取当前比赛，并写入 selectedMobileMatchEntryMode 驱动 F-05 初始模式。",
+        "通过 selectedMobileMatchId 读取当前比赛，并写入 selectedMobileMatchEntryMode 驱动 F-05B / F-05 初始模式。",
       ],
       edgeCases: [
         "未落位占位场次（TBC）展示上游未落位阻断说明并返回列表。",
+      ],
+    },
+  },
+  {
+    id: "F-05B",
+    code: "F-05B",
+    flowId: "flow-schedule-score",
+    platform: "app",
+    title: "拍照识别核对",
+    shortDesc: "无异常直通 · 有异常白话告知（多勾首发/漏填/对不上）+ 轻量查看原图 + 重拍/导入去补录",
+    render: (ctx) => <OcrReviewMobileScreen ctx={ctx} />,
+    spec: {
+      goal: "作为拍照识图与 F-05 现场记录页之间的安全缓冲页：不改变 F-05 原有操作逻辑，仅将 100% 明确合法的数据导入；有需核对项时用体育老师/裁判易懂的白话集中告知，并支持选择「重新拍照」或「导入并去补录」。",
+      pcCounterpart: "纸质《比赛记录单》A4 双页 PDF（OCR/OMR 回传）",
+      mobileOptimization: [
+        "无异常直通：识别全部准确且比分与进球一致时，自动跳过本页直达 F-05，并以顶部自动淡出浮层提示导入成功。",
+        "无大缩略图占屏：首屏聚焦「识别摘要 + 需手动核对清单」，右上角仅保留轻量「查看原图」按钮，需要对照纸面或排查拍糊时一键放大。",
+        "疑似拍糊智能降级：未识别/异常项 ≥ 5 处时自动提示反光或模糊，并将底部主按钮权重切给「重新拍照」。",
+      ],
+      phaseEvolution: [
+        "仅在拍照识别存在需核对项（多勾首发自动放回替补 / 漏填或同行两号未导入 / 比分与进球对不上）时呈现；点击「导入并去补录」后仅灌入合法数据进入 F-05，并在 F-05 顶部保留轻量清单重开入口。",
+      ],
+      entryAndCarrier: [
+        "由 F-05A 点击「拍照识别录入 / 重拍记录单核对」且存在需核对项时自动进入。",
+      ],
+      interactions: [
+        {
+          trigger: "点击「重新拍照」",
+          action: "放弃本次识别草稿并返回 F-05A 重新拍摄，不污染比赛数据",
+          transition: "pop",
+          targetScreenId: "F-05A",
+          targetLabel: "F-05A 比赛录入入口",
+        },
+        {
+          trigger: "点击「导入并去补录」",
+          action: "仅将合法数据写入 F-05，顶部自动淡出浮层提示成功，并保留核对清单重开入口",
+          transition: "push",
+          targetScreenId: "F-05",
+          targetLabel: "F-05 现场执裁录分",
+        },
+        {
+          trigger: "点击右上角「查看原图」",
+          action: "弹出轻量原图全览抽屉，便于核对是否拍糊或不在手边的纸质单",
+          transition: "modal",
+          targetLabel: "底部抽屉：记录单原图",
+        },
+      ],
+      dataRules: [
+        "首发超出赛制人数时按「置信度优先、其次球衣号升序」保留前 N 人，多余放入替补；同行写两号、同时勾多项、缺上场号或不在花名册等问题行一律跳过不导入。",
+      ],
+      edgeCases: [
+        "无异常场景在生产环境自动跳过本页；原型顶部提供三分支切换条方便评审体验。",
       ],
     },
   },

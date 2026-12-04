@@ -34,6 +34,7 @@ export const mobileFlows: MobileFlowDef[] = [
       screenById["F-02C"],
       screenById["F-02D"],
       screenById["F-05A"],
+      screenById["F-05B"],
       screenById["F-05"],
     ].filter(Boolean),
   },

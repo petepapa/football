@@ -12,6 +12,8 @@ import {
   Printer,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { MatchRecordSheetDialog } from "@/components/MatchRecordSheetDialog";
+import { BatchRecordSheetDialog } from "@/components/record-sheet/BatchRecordSheetDialog";
 import { TeamSideBadge } from "@/components/TeamSideBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -27,8 +29,10 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { type MatchItem } from "@/lib/data";
 import {
+  getJerseyColor,
   getMatchExecution,
   getMergedMatches,
+  getRosterForEntry,
   isMatchExecutable,
   usePrototypeState,
 } from "@/lib/prototypeStore";
@@ -46,7 +50,7 @@ function normalizeTab(raw: string | null): StatusTab {
 export function MatchResultsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { disciplines } = usePrototypeState();
+  const { disciplines, entries } = usePrototypeState();
 
   const initialDiscipline = searchParams.get("discipline") || "all";
 
@@ -55,6 +59,8 @@ export function MatchResultsPage() {
   const [dayFilter, setDayFilter] = React.useState<string>("all");
   const [hidePlaceholder, setHidePlaceholder] = React.useState<boolean>(false);
   const [onlyForfeit, setOnlyForfeit] = React.useState<boolean>(false);
+  const [sheetMatch, setSheetMatch] = React.useState<MatchItem | null>(null);
+  const [batchOpen, setBatchOpen] = React.useState(false);
 
   React.useEffect(() => {
     const t = searchParams.get("tab");
@@ -213,8 +219,8 @@ export function MatchResultsPage() {
               size="sm"
               variant="ghost"
               className="h-8 px-2 text-muted-foreground"
-              title="打印本场记录单"
-              onClick={() => toast.info(`已生成 场${m.code}《比赛记录单》PDF`)}
+              title="预览并打印本场记录单（A4 双页 PDF）"
+              onClick={() => setSheetMatch(m)}
             >
               <Printer className="h-3.5 w-3.5" />
             </Button>
@@ -294,7 +300,7 @@ export function MatchResultsPage() {
               size="sm"
               variant="outline"
               className="gap-1.5"
-              onClick={() => toast.success("已按比赛日批量生成带二维码《比赛记录单》PDF（可直接打印手记）")}
+              onClick={() => setBatchOpen(true)}
             >
               <Printer className="h-3.5 w-3.5" />
               批量打印记录单
@@ -488,6 +494,44 @@ export function MatchResultsPage() {
           )}
         </CardContent>
       </Card>
+
+      <BatchRecordSheetDialog
+        open={batchOpen}
+        onOpenChange={setBatchOpen}
+        matches={scopedMatches}
+        defaultDate={dayFilter !== "all" ? dayFilter : undefined}
+      />
+
+      {sheetMatch && (() => {
+        const disc = disciplines.find((d) => d.id === sheetMatch.disciplineId);
+        const rec = getMatchExecution(sheetMatch.id);
+        const hEntry = entries.find(
+          (e) => e.disciplineId === sheetMatch.disciplineId && e.shortName === sheetMatch.home
+        );
+        const aEntry = entries.find(
+          (e) => e.disciplineId === sheetMatch.disciplineId && e.shortName === sheetMatch.away
+        );
+        const pCount = disc?.rules.matchDuration.periods ?? 2;
+        const pMin = disc?.rules.matchDuration.periodMinutes ?? 15;
+        return (
+          <MatchRecordSheetDialog
+            open={Boolean(sheetMatch)}
+            onOpenChange={(v) => !v && setSheetMatch(null)}
+            match={sheetMatch}
+            disciplineName={disc?.name ?? sheetMatch.disciplineId}
+            formatLabel={disc?.format ?? "五人制"}
+            durationLabel={`${pCount}×${pMin}′`}
+            periodsCount={pCount}
+            periodMinutes={pMin}
+            knockoutTieRule={disc?.rules.knockoutTieRule}
+            homeRoster={hEntry ? getRosterForEntry(hEntry).filter((s) => s.status !== "已驳回") : []}
+            awayRoster={aEntry ? getRosterForEntry(aEntry).filter((s) => s.status !== "已驳回") : []}
+            homeJersey={getJerseyColor(rec.homeJersey, "red")}
+            awayJersey={getJerseyColor(rec.awayJersey, "blue")}
+            isKnockout={sheetMatch.stage.includes("淘汰") || sheetMatch.stage.includes("资格")}
+          />
+        );
+      })()}
     </div>
   );
 }

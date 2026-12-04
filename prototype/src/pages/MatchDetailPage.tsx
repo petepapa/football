@@ -2400,6 +2400,9 @@ export function MatchDetailPage() {
         disciplineName={discipline?.name ?? match.disciplineId}
         formatLabel={discipline?.format ?? "五人制"}
         durationLabel={`${periodsCount}×${periodMinutes}′`}
+        periodsCount={periodsCount}
+        periodMinutes={periodMinutes}
+        knockoutTieRule={discipline?.rules.knockoutTieRule}
         homeRoster={homeRoster}
         awayRoster={awayRoster}
         homeJersey={homeJerseyMeta}

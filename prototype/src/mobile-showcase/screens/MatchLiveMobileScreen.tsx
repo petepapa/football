@@ -51,6 +51,8 @@ import {
 import { toast } from "@/lib/toast";
 import { MobileBottomSheet, PhoneViewport } from "../PhoneChrome";
 import {
+  setMobileOcrImportPayload,
+  useMobileOcrImportPayload,
   useSelectedMobileMatchEntryMode,
   useSelectedMobileMatchId,
 } from "../mobileSelection";
@@ -264,6 +266,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
   const { disciplines, entries } = usePrototypeState();
   const selectedId = useSelectedMobileMatchId();
   const entryMode = useSelectedMobileMatchEntryMode();
+  const ocrImportPayload = useMobileOcrImportPayload();
   const allMatches = getMergedMatches().filter((m) => m.status !== "locked");
   const match =
     allMatches.find((m) => m.id === selectedId) ??
@@ -386,6 +389,9 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
   const [confirmClearDraft, setConfirmClearDraft] = React.useState(false);
   const [revokeReason, setRevokeReason] = React.useState("");
   const [ocrBanner, setOcrBanner] = React.useState(false);
+  const [ocrFloatingToast, setOcrFloatingToast] = React.useState<string | null>(null);
+  const [ocrFloatingVisible, setOcrFloatingVisible] = React.useState(false);
+  const [ocrNoticeSheetOpen, setOcrNoticeSheetOpen] = React.useState(false);
   const [isEditingFinished, setIsEditingFinished] = React.useState(
     () => exec?.state === "FINISHED" && entryMode === "ocr"
   );
@@ -451,6 +457,12 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
       setEvents(ocrEvents);
       setScoreMode("auto");
       setOcrBanner(true);
+      const toastMsg =
+        ocrImportPayload && ocrImportPayload.matchId === match.id
+          ? ocrImportPayload.summaryText
+          : "已导入识别出的比赛记录，核对无误后点右上角「完赛」";
+      setOcrFloatingToast(toastMsg);
+      setOcrFloatingVisible(true);
     } else if (exec.state !== "FINISHED" && entryMode === "quick") {
       setEvents(exec.events);
       setScoreMode("manual");
@@ -467,7 +479,23 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
       );
       setOcrBanner(false);
     }
-  }, [match?.id, entryMode]);
+  }, [match?.id, entryMode, ocrImportPayload?.nonce]);
+
+  // 识图导入成功浮动提示自动淡出（3.2 秒后淡出消失，不占常驻版面）
+  React.useEffect(() => {
+    if (!ocrFloatingVisible) return;
+    const fadeTimer = window.setTimeout(() => setOcrFloatingVisible(false), 3200);
+    const clearTimer = window.setTimeout(() => setOcrFloatingToast(null), 3700);
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [ocrFloatingVisible, ocrFloatingToast]);
+
+  const activeOcrNotices =
+    ocrImportPayload && match && ocrImportPayload.matchId === match.id
+      ? ocrImportPayload.skippedNotices
+      : [];
 
   // 计时器每秒推进
   React.useEffect(() => {
@@ -2063,18 +2091,28 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
       ) : (
         match &&
         exec && (
-          <div className="space-y-2.5 p-2.5">
-            {ocrBanner && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] px-3 py-2 text-[10.5px] text-[var(--m-brand-text)]">
-                <span>已填充识别草稿，核对左右名单或底部时间线后点右上角「完赛」。</span>
-                <button
-                  type="button"
-                  onClick={() => setOcrBanner(false)}
-                  className="shrink-0 underline"
-                >
-                  收起
-                </button>
+          <div className="relative space-y-2.5 p-2.5">
+            {/* 导入成功浮动提示（自动淡出，不占常驻高度） */}
+            {ocrFloatingToast && (
+              <div
+                className={`pointer-events-none fixed left-1/2 top-16 z-40 w-[86%] max-w-[330px] -translate-x-1/2 rounded-full border border-[var(--m-brand-border)] bg-[var(--m-brand)] px-3.5 py-2 text-center text-[11px] font-medium text-[var(--m-brand-fg)] shadow-lg transition-opacity duration-500 ${
+                  ocrFloatingVisible ? "opacity-100" : "opacity-0"
+                }`}
+              >
+                {ocrFloatingToast}
               </div>
+            )}
+
+            {/* 若本次识图存在跳过异常，仅保留极轻的可重开角标（不改变原有操作逻辑） */}
+            {ocrBanner && activeOcrNotices.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setOcrNoticeSheetOpen(true)}
+                className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] px-3 py-1.5 text-[10.5px] font-medium text-[var(--m-amber-text)]"
+              >
+                <span>刚才拍照有 {activeOcrNotices.length} 处未自动导入，点此查看说明</span>
+                <span className="shrink-0 underline">查看</span>
+              </button>
             )}
 
             {/* 1. 顶部对称记分牌 + iPhone 秒表式双控计时器 */}
@@ -3145,6 +3183,44 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
               className="rounded-xl bg-[var(--m-brand)] py-2.5 text-[12.5px] font-semibold text-[var(--m-brand-fg)]"
             >
               继续执裁
+            </button>
+          </div>
+        </div>
+      </MobileBottomSheet>
+      {/* 识图异常清单只读回看抽屉 */}
+      <MobileBottomSheet
+        open={ocrNoticeSheetOpen}
+        onClose={() => setOcrNoticeSheetOpen(false)}
+        title={`本次识图未导入异常（${activeOcrNotices.length} 项）`}
+      >
+        <div className="space-y-2.5 text-[11.5px]">
+          {activeOcrNotices.map((item) => (
+            <div
+              key={item.id}
+              className="rounded-lg border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)]/70 px-3 py-2"
+            >
+              <div className="font-semibold text-[var(--m-amber-text)]">{item.title}</div>
+              <div className="mt-0.5 leading-relaxed text-[var(--m-fg-muted)]">{item.reason}</div>
+            </div>
+          ))}
+          <div className="flex gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOcrImportPayload(null);
+                setOcrNoticeSheetOpen(false);
+                toast.info("已清除本次识图异常提醒");
+              }}
+              className="flex-1 rounded-xl border border-[var(--m-border)] py-2 text-[12px] font-medium text-[var(--m-fg-muted)]"
+            >
+              我已全部补录
+            </button>
+            <button
+              type="button"
+              onClick={() => setOcrNoticeSheetOpen(false)}
+              className="flex-1 rounded-xl bg-[var(--m-brand)] py-2 text-[12px] font-semibold text-[var(--m-brand-fg)]"
+            >
+              返回继续补录
             </button>
           </div>
         </div>
