@@ -646,31 +646,36 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                     !executable && m.cardStatus !== "unscheduled" ? "opacity-65" : ""
                   }`}
                 >
-                  <div className="flex w-full items-center justify-between gap-2 text-[10.5px]">
-                    <span className="truncate font-semibold text-[var(--m-brand-text)]">
-                      {disciplineId === "all"
-                        ? `${disciplineFullNameMap[m.disciplineId]} · 场${m.code}`
-                        : `${m.stage} · ${m.round} 场${m.code}`}
-                    </span>
-                    <span className="shrink-0 text-[var(--m-fg-muted)]">
-                      {m.date ? `${m.date} ${m.time} · ${m.venue}` : "时间待排"}
-                    </span>
+                  <div className="w-full truncate text-[10.5px] font-semibold text-[var(--m-brand-text)]">
+                    {[
+                      disciplineFullNameMap[m.disciplineId],
+                      m.stage,
+                      m.round && m.round !== m.stage ? m.round : "",
+                      `场${m.code}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </div>
 
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-1.5 text-[13.5px] font-semibold text-[var(--m-fg)]">
-                      <span className="truncate">{m.home}</span>
-                      <TeamSideBadge side="home" matchId={m.id} size="xs" />
-                      <span className="shrink-0 font-mono text-[12.5px] text-[var(--m-brand-text)]">
-                        {m.cardStatus === "finished"
-                          ? `${m.homeScore ?? 0} : ${m.awayScore ?? 0}`
-                          : "vs"}
-                      </span>
-                      <TeamSideBadge side="away" matchId={m.id} size="xs" />
-                      <span className="truncate">{m.away}</span>
+                  <div className="flex w-full items-center justify-between gap-2.5">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex min-w-0 items-center gap-1.5 text-[13.5px] font-semibold text-[var(--m-fg)]">
+                        <span className="truncate">{m.home}</span>
+                        <TeamSideBadge side="home" matchId={m.id} size="xs" />
+                        <span className="shrink-0 font-mono text-[12.5px] text-[var(--m-brand-text)]">
+                          {m.cardStatus === "finished"
+                            ? `${m.homeScore ?? 0} : ${m.awayScore ?? 0}`
+                            : "vs"}
+                        </span>
+                        <TeamSideBadge side="away" matchId={m.id} size="xs" />
+                        <span className="truncate">{m.away}</span>
+                      </div>
+                      <div className="truncate text-[10.5px] text-[var(--m-fg-muted)]">
+                        {m.date ? `${m.date} ${m.time ?? ""} · ${m.venue ?? ""}` : "时间待排"}
+                      </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex shrink-0 items-center gap-1.5">
                       {!executable && m.cardStatus !== "unscheduled" ? (
                         <span className="inline-flex min-w-[44px] items-center justify-center rounded-full border border-[var(--m-border)] bg-[var(--m-subtle)] px-2 py-0.5 text-[10px] font-medium text-[var(--m-fg-muted)]">
                           对阵
@@ -682,7 +687,7 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                           {st.label}
                         </span>
                       )}
-                      <ChevronRight className="h-4 w-4 text-[var(--m-fg-faint)]" />
+                      <ChevronRight className="h-[18px] w-[18px] text-[var(--m-fg-faint)]" />
                     </div>
                   </div>
                 </button>
@@ -1546,18 +1551,18 @@ export const foundationScreens: MobileScreenDef[] = [
     flowId: "flow-app-tabs",
     platform: "app",
     title: "数据（榜单与对阵）",
-    shortDesc: "分设项实时计算积分榜、SVG 淘汰对阵树、射手榜及攻防纪律统计",
+    shortDesc: "分设项实时计算积分榜、SVG 淘汰对阵树、球员榜（射手/MVP）及攻防纪律统计",
     render: (ctx) => <DataFoundationScreen ctx={ctx} />,
     spec: {
-      goal: "按所选设项的真实赛制阶段，直连 prototypeStore / drawStore 实时展示循环赛积分榜、淘汰赛对阵图、射手榜、红黄牌停赛预警、球队攻防纪律统计、MVP 榜与设项表彰闭环。",
-      pcCounterpart: "榜单与表彰（StatsAwardsPage.tsx）+ 淘汰赛对阵图（BracketPage.tsx）",
+      goal: "按所选设项的真实赛制阶段，直连 prototypeStore / drawStore 实时展示赛况（循环赛积分榜 / 淘汰赛对阵图）、球员榜（射手榜 + 全场 MVP 榜）、红黄牌停赛预警与球队攻防纪律统计。",
+      pcCounterpart: "数据统计（StatsAwardsPage.tsx）+ 淘汰赛对阵图（BracketPage.tsx）",
       mobileOptimization: [
-        "顶部复用「长设项下拉触发 + 底部抽屉」切换 4 个设项，二级分栏按设项真实阶段动态显隐（无循环赛不显积分榜，无淘汰赛不显对阵图）。",
-        "截断策略因榜而异：积分榜全量展示不截断并高亮晋级区；射手榜采用标准竞技并列排名默认 Top 10，超 10 人支持原地展开；红黄牌/MVP/球队统计默认展示 Top 5~6 并支持原地展开。",
-        "淘汰赛对阵图在手机内提供可横滑 SVG 晋级树（实线晋级+虚线季军赛+轮次快跳），并支持切换为轮次列表。",
+        "顶部复用「长设项下拉触发 + 底部抽屉」切换 4 个设项，一级分栏固定为「赛况 | 球员榜 | 统计」，多阶段设项在赛况顶部配自适应下划线阶段切换栏，阶段参数说明收敛至底部。",
+        "「球员榜」整合「射手榜」与「MVP 榜」并完全统一样式（榜首并列左亮绿条 + 排名圆标 + 出场场次副标题 + 默认 Top 10 可展开），其余榜单支持 Top 5~6 原地展开。",
+        "淘汰赛对阵图在手机内提供可横滑 SVG 晋级树（实线晋级 + 虚线季军赛 + 最右侧最终名次结果列），并支持切换为轮次列表。",
       ],
       phaseEvolution: [
-        "在「比赛」或「现场执裁」提交赛果后，积分榜排名、晋级落位、射手榜、停赛预警与球队射门/角球/犯规统计即时联动更新；全设项完赛后可在「统计 → 表彰与奖项预览」直接结项颁榜。",
+        "在「比赛」或「现场执裁」提交赛果后，积分榜排名、晋级落位、射手榜、停赛预警与球队射门/角球/犯规统计即时联动更新。",
       ],
       entryAndCarrier: ["APP 稳态底部 4 Tab 第 3 项「数据」。"],
       interactions: [
@@ -1573,12 +1578,6 @@ export const foundationScreens: MobileScreenDef[] = [
           transition: "push",
           targetScreenId: "F-05",
           targetLabel: "F-05 现场执裁录分",
-        },
-        {
-          trigger: "点击统计页底部「表彰与奖项预览」",
-          action: "弹出本设项实时奖项抽屉，全部完赛后可直接确认结项",
-          transition: "modal",
-          targetLabel: "底部抽屉：设项表彰预览",
         },
       ],
       dataRules: [

@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from "react-router-dom";
-import { ChevronLeft, FileText, Monitor, Smartphone } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, FileText, Globe, Monitor, Smartphone } from "lucide-react";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { cn } from "@/lib/utils";
 import { getProjectByPathname } from "@/platform/registry";
@@ -33,6 +33,10 @@ export function PrototypeBar() {
   const navigate = useNavigate();
   const currentProject = getProjectByPathname(pathname);
 
+  if (currentProject?.portalEntry && pathname.startsWith(currentProject.portalEntry)) {
+    return null;
+  }
+
   if (!currentProject) {
     return (
       <header className={barShell}>
@@ -51,7 +55,13 @@ export function PrototypeBar() {
     );
   }
 
-  const tabs = [
+  const tabs: {
+    label: string;
+    path: string;
+    icon: typeof Monitor;
+    external?: boolean;
+    match: (p: string) => boolean;
+  }[] = [
     {
       label: "PC 端",
       path: currentProject.pcEntry,
@@ -59,7 +69,8 @@ export function PrototypeBar() {
       match: (p: string) =>
         p.startsWith(currentProject.basePath) &&
         !p.startsWith(currentProject.docsEntry) &&
-        !p.startsWith(currentProject.mobileEntry),
+        !p.startsWith(currentProject.mobileEntry) &&
+        !(currentProject.portalEntry && p.startsWith(currentProject.portalEntry)),
     },
     {
       label: "移动端（原型）",
@@ -67,6 +78,17 @@ export function PrototypeBar() {
       icon: Smartphone,
       match: (p: string) => p.startsWith(currentProject.mobileEntry),
     },
+    ...(currentProject.portalEntry
+      ? [
+          {
+            label: "赛事专题页",
+            path: currentProject.portalEntry,
+            icon: Globe,
+            external: true,
+            match: (p: string) => p.startsWith(currentProject.portalEntry!),
+          },
+        ]
+      : []),
     {
       label: "开发文档",
       path: currentProject.docsEntry,
@@ -103,17 +125,33 @@ export function PrototypeBar() {
             {tabs.map((tab) => {
               const active = tab.match(pathname);
               const Icon = tab.icon;
+              const cls = cn(
+                "flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-[11.5px] transition-all",
+                active
+                  ? "bg-white/[0.12] font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                  : "text-white/55 hover:text-white/90"
+              );
+              if (tab.external) {
+                return (
+                  <a
+                    key={tab.path}
+                    href={tab.path}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={cls}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {tab.label}
+                    <ArrowUpRight className="h-3 w-3 opacity-60" />
+                  </a>
+                );
+              }
               return (
                 <button
                   key={tab.path}
                   type="button"
                   onClick={() => navigate(tab.path)}
-                  className={cn(
-                    "flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-[11.5px] transition-all",
-                    active
-                      ? "bg-white/[0.12] font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                      : "text-white/55 hover:text-white/90"
-                  )}
+                  className={cls}
                 >
                   <Icon className={cn("h-3.5 w-3.5", active ? "text-emerald-300" : "")} />
                   {tab.label}

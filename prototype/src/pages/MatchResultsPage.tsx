@@ -127,11 +127,6 @@ export function MatchResultsPage() {
   const disciplineNameOf = (id: string) =>
     disciplines.find((d) => d.id === id)?.name ?? id;
 
-  const formatStageRound = (m: MatchItem) =>
-    [m.stage, m.group, m.round && m.round !== m.stage ? m.round : null]
-      .filter(Boolean)
-      .join(" · ");
-
   const totalFinishedAll = allRealMatches.filter((m) => getMatchExecution(m.id).state === "FINISHED").length;
   const forfeitCountInFinished = finishedMatches.filter(
     (m) => getMatchExecution(m.id).resultType === "forfeit"
@@ -147,16 +142,17 @@ export function MatchResultsPage() {
         className="cursor-pointer hover:bg-muted/40"
         onClick={() => navigate(`/football/matches/${m.id}`)}
       >
-        <TableCell className="w-[78px]">
-          <Badge variant="outline" className="min-w-[46px] justify-center font-mono text-[10.5px]">
-            场{m.code}
-          </Badge>
-        </TableCell>
-        <TableCell className="w-[148px] whitespace-nowrap text-[12.5px] font-medium">
-          {disciplineNameOf(m.disciplineId)}
-        </TableCell>
-        <TableCell className="w-[185px] whitespace-nowrap text-[12px] text-muted-foreground">
-          {formatStageRound(m)}
+        <TableCell className="w-[260px]">
+          <div className="flex items-center gap-1.5 text-[12.5px] font-medium">
+            <span>
+              {disciplineNameOf(m.disciplineId)} · {m.stage} · 场{m.code}
+            </span>
+          </div>
+          {m.group || (m.round && m.round !== m.stage) ? (
+            <div className="mt-0.5 text-[11px] text-muted-foreground">
+              {[m.group, m.round && m.round !== m.stage ? m.round : null].filter(Boolean).join(" · ")}
+            </div>
+          ) : null}
         </TableCell>
         <TableCell>
           <div className="flex items-center gap-1.5 text-[13px]">
@@ -406,9 +402,7 @@ export function MatchResultsPage() {
                   <Table>
                     <TableHeader className="bg-muted/40">
                       <TableRow>
-                        <TableHead className="w-[78px]">场次</TableHead>
-                        <TableHead className="w-[148px]">设项</TableHead>
-                        <TableHead className="w-[185px]">阶段 / 轮次</TableHead>
+                        <TableHead className="w-[260px]">比赛名称与场次</TableHead>
                         <TableHead>对阵双方</TableHead>
                         <TableHead className="w-[185px]">时间与场地</TableHead>
                         <TableHead className="w-[116px]">状态</TableHead>
@@ -437,16 +431,17 @@ export function MatchResultsPage() {
                       <TableBody>
                         {placeholderList.map((m) => (
                           <TableRow key={m.id} className="hover:bg-muted/30">
-                            <TableCell className="w-[78px]">
-                              <Badge variant="outline" className="min-w-[46px] justify-center font-mono text-[10.5px]">
-                                场{m.code}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="w-[148px] whitespace-nowrap text-[12.5px] font-medium text-muted-foreground">
-                              {disciplineNameOf(m.disciplineId)}
-                            </TableCell>
-                            <TableCell className="w-[185px] whitespace-nowrap text-[12px] text-muted-foreground">
-                              {formatStageRound(m)}
+                            <TableCell className="w-[260px] text-[12.5px] font-medium text-muted-foreground">
+                              <div>
+                                {disciplineNameOf(m.disciplineId)} · {m.stage} · 场{m.code}
+                              </div>
+                              {m.group || (m.round && m.round !== m.stage) ? (
+                                <div className="mt-0.5 text-[11px] font-normal">
+                                  {[m.group, m.round && m.round !== m.stage ? m.round : null]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </div>
+                              ) : null}
                             </TableCell>
                             <TableCell>
                               <div className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">

@@ -36,7 +36,7 @@ export function RefereeScreen() {
   return (
     <div className="flex h-full flex-col bg-[#F6F8F7]">
       <div className="bg-gradient-to-br from-[#0F4F3C] to-[#1B7F62] px-5 pb-4 pt-9 text-white">
-        <div className="text-[10.5px] opacity-75">四年级 8 进 4 · 第 E 场</div>
+        <div className="text-[10.5px] opacity-75">四年级 1/4决赛 · 第 E 场</div>
         <div className="mt-0.5 text-[15px] font-semibold">四（9）班 vs 四（5）班</div>
         <div className="mt-1 text-[10.5px] opacity-80">11-25 11:20 · 东场地 · 主裁判 张老师</div>
       </div>

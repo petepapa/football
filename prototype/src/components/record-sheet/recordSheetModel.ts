@@ -79,7 +79,12 @@ export interface RecordSheetLayout {
 
 export function buildPeriodTokens(periods: number, hasExtraTime: boolean, extraPeriods = 2): string[] {
   const count = Math.max(1, periods || 2);
-  const base = count === 2 ? ["上", "下"] : Array.from({ length: count }, (_, i) => `${i + 1}`);
+  const base =
+    count === 1
+      ? ["全"]
+      : count === 2
+        ? ["上", "下"]
+        : Array.from({ length: count }, (_, i) => `${i + 1}`);
   if (!hasExtraTime) return base;
   const extra = Math.max(1, extraPeriods || 2);
   return [...base, ...Array.from({ length: extra }, (_, i) => (extra === 1 ? "加" : `加${i + 1}`))];

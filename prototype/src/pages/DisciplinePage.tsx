@@ -301,7 +301,7 @@ export function DisciplinePage() {
                             ...prev,
                             matchDuration: {
                               ...prev.matchDuration,
-                              periods: parsePositiveInt(e.target.value, prev.matchDuration.periods, 1),
+                              periods: Math.min(4, parsePositiveInt(e.target.value, prev.matchDuration.periods, 1)),
                             },
                           }))
                         }
@@ -346,7 +346,7 @@ export function DisciplinePage() {
                     </div>
                   </div>
                   <p className="text-[11px] text-muted-foreground">
-                    预计单场总耗时 {totalMatchMinutes} 分钟，自动排期将据此校验开放时段是否容纳。
+                    预计单场总耗时 {totalMatchMinutes} 分钟，自动排期将据此校验开放时段是否容纳；小节命名随节数自动匹配（1 节显示「全场」，2 节显示「上半场 / 下半场」，3–4 节显示「第1节…第{Math.max(3, Math.min(4, rules.matchDuration.periods))}节」）。
                   </p>
                 </div>
 
@@ -501,6 +501,9 @@ export function DisciplinePage() {
                       <span className="shrink-0 text-[11.5px] text-muted-foreground">场</span>
                     </div>
                   </div>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    注：单场两黄变一红按 1 张红牌触发停赛，该两张黄牌不再计入跨场累计黄牌。
+                  </p>
                   <div className="flex items-center justify-between rounded-lg bg-muted/40 px-3 py-2">
                     <div>
                       <div className="text-[12px] font-medium">跨阶段清零累计黄牌</div>

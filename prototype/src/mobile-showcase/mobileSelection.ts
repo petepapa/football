@@ -21,7 +21,7 @@ export interface MobileOcrImportPayload {
 
 export interface MobileDataTarget {
   disciplineId: string;
-  segment?: "standings" | "bracket" | "scorers" | "stats";
+  segment?: "stage" | "standings" | "bracket" | "players" | "scorers" | "mvp" | "stats";
   nonce: number;
 }
 

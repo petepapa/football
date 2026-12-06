@@ -34,6 +34,14 @@ import { FitnessRosterPage } from "@/projects/fitness/pages/FitnessRosterPage";
 import { FitnessSchedulePage } from "@/projects/fitness/pages/FitnessSchedulePage";
 import { FitnessScoringPage } from "@/projects/fitness/pages/FitnessScoringPage";
 import { FitnessSeasonPage } from "@/projects/fitness/pages/FitnessSeasonPage";
+import { FootballPortalLayout } from "@/portal/FootballPortalLayout";
+import { PortalMatchesPage } from "@/portal/pages/PortalMatchesPage";
+import { PortalMatchDetailPage } from "@/portal/pages/PortalMatchDetailPage";
+import { PortalBracketPage } from "@/portal/pages/PortalBracketPage";
+import { PortalStatsPage } from "@/portal/pages/PortalStatsPage";
+import { PortalTeamsPage } from "@/portal/pages/PortalTeamsPage";
+import { PortalTeamDetailPage } from "@/portal/pages/PortalTeamDetailPage";
+import { PortalRulesPage } from "@/portal/pages/PortalRulesPage";
 
 /** 根据当前子项目在 <html> 上挂载 data-project，用于切换品牌主色 */
 function ProjectThemeScope() {
@@ -61,6 +69,18 @@ export default function App() {
             {/* 足球赛事独立子项目 */}
             <Route path="/football/docs" element={<DocsPage />} />
             <Route path="/football/mobile" element={<MobileFlowPage />} />
+            <Route path="/football/portal" element={<FootballPortalLayout />}>
+              <Route index element={<PortalMatchesPage />} />
+              <Route path="matches" element={<Navigate to="/football/portal" replace />} />
+              <Route path="matches/:matchId" element={<PortalMatchDetailPage />} />
+              <Route path="bracket" element={<PortalBracketPage />} />
+              <Route path="stats" element={<PortalStatsPage />} />
+              <Route path="teams" element={<PortalTeamsPage />} />
+              <Route path="teams/:entryId" element={<PortalTeamDetailPage />} />
+              <Route path="rules" element={<PortalRulesPage />} />
+              <Route path="*" element={<Navigate to="/football/portal" replace />} />
+            </Route>
+            <Route path="/portal" element={<Navigate to="/football/portal" replace />} />
             <Route path="/football" element={<AppLayout />}>
               <Route index element={<Navigate to="/football/dashboard" replace />} />
               <Route path="dashboard" element={<DashboardPage />} />

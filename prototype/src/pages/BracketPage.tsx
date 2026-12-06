@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Select } from "@/components/ui/input";
 import { disciplines, stages, type MatchItem } from "@/lib/data";
 import { commitDraw, useDrawState } from "@/lib/drawStore";
-import { getMergedMatches, usePrototypeState } from "@/lib/prototypeStore";
+import { computeKnockoutPodiumSlots, getMergedMatches, usePrototypeState } from "@/lib/prototypeStore";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +17,9 @@ const CARD_W = 196;
 const CARD_H = 74;
 const COL_GAP = 56;
 const ROW_GAP = 24;
+const PODIUM_W = 188;
+const PODIUM_H = 56;
+const PODIUM_GAP = 10;
 
 const seedSet = ["三1", "三5", "四9", "四4", "四1", "五7", "五1", "五5", "六6", "六3", "六5"];
 
@@ -173,10 +176,15 @@ export function BracketPage() {
   // 单个轮次且与阶段同名时，列标题与分栏重复，不再显示
   const showColumnHeaders = !(columns.length === 1 && columns[0].title === activeStage?.name);
 
+  const podiumSlots = isKnockout ? computeKnockoutPodiumSlots(activeMatches) : [];
+
   const layout = (() => {
     const maxRows = Math.max(1, ...columns.map((c) => c.cards.length));
     const canvasH = maxRows * CARD_H + (maxRows - 1) * ROW_GAP;
-    const canvasW = columns.length * CARD_W + Math.max(0, columns.length - 1) * COL_GAP;
+    const baseMatchesW = columns.length * CARD_W + Math.max(0, columns.length - 1) * COL_GAP;
+    const hasPodium = podiumSlots.length > 0;
+    const podiumX = columns.length * (CARD_W + COL_GAP);
+    const canvasW = hasPodium ? podiumX + PODIUM_W : baseMatchesW;
     const positions = new Map<string, { x: number; y: number }>();
     columns.forEach((col, ci) => {
       const height = col.cards.length * CARD_H + (col.cards.length - 1) * ROW_GAP;
@@ -233,12 +241,54 @@ export function BracketPage() {
       });
     });
 
+    const podiumPositions = new Map<string, { x: number; y: number }>();
+    if (hasPodium) {
+      const finalMatch = activeMatches.find((m) => m.round === "决赛");
+      const thirdMatch = activeMatches.find((m) => m.round === "季军赛");
+      const finalPos = finalMatch ? positions.get(finalMatch.id) : undefined;
+      const thirdPos = thirdMatch ? positions.get(thirdMatch.id) : undefined;
+
+      const finalCenterY = (finalPos?.y ?? 0) + CARD_H / 2;
+      const championY = Math.max(0, finalCenterY - PODIUM_H - PODIUM_GAP / 2);
+      const runnerUpY = championY + PODIUM_H + PODIUM_GAP;
+      podiumPositions.set("champion", { x: podiumX, y: championY });
+      podiumPositions.set("runnerUp", { x: podiumX, y: runnerUpY });
+
+      const minThirdY = runnerUpY + PODIUM_H + PODIUM_GAP + 6;
+      if (thirdMatch && thirdPos) {
+        const thirdCenterY = thirdPos.y + CARD_H / 2;
+        const thirdY = Math.max(minThirdY, thirdCenterY - PODIUM_H - PODIUM_GAP / 2);
+        const fourthY = thirdY + PODIUM_H + PODIUM_GAP;
+        podiumPositions.set("third", { x: podiumX, y: thirdY });
+        podiumPositions.set("fourth", { x: podiumX, y: fourthY });
+      } else {
+        podiumPositions.set("third", { x: podiumX, y: minThirdY });
+      }
+
+      podiumSlots.forEach((slot) => {
+        if (!slot.sourceMatch || (slot.key === "third" && !thirdMatch)) return;
+        const sp = positions.get(slot.sourceMatch.id);
+        const dp = podiumPositions.get(slot.key);
+        if (!sp || !dp) return;
+        const x1 = sp.x + CARD_W;
+        const y1 = sp.y + CARD_H / 2;
+        const x2 = dp.x;
+        const y2 = dp.y + PODIUM_H / 2;
+        const midX = x1 + (x2 - x1) / 2;
+        links.push({
+          d: `M ${x1} ${y1} H ${midX} V ${y2} H ${x2}`,
+          kind: slot.linkKind,
+        });
+      });
+    }
+
     const actualCanvasH = Math.max(
       canvasH,
-      ...Array.from(positions.values()).map((p) => p.y + CARD_H + 8)
+      ...Array.from(positions.values()).map((p) => p.y + CARD_H + 8),
+      ...Array.from(podiumPositions.values()).map((p) => p.y + PODIUM_H + 8)
     );
 
-    return { canvasH: actualCanvasH, canvasW, positions, links };
+    return { canvasH: actualCanvasH, canvasW, positions, podiumPositions, podiumX, hasPodium, links };
   })();
 
   const handlePickSlot = (matchId: string, side: "home" | "away", team: string) => {
@@ -430,18 +480,32 @@ export function BracketPage() {
                 </div>
               )}
               <div style={{ width: layout.canvasW }}>
-                {showColumnHeaders && (
+                {(showColumnHeaders || layout.hasPodium) && (
                   <div className="relative mb-3" style={{ height: 26 }}>
-                    {columns.map((col, ci) => (
+                    {showColumnHeaders &&
+                      columns.map((col, ci) => (
+                        <div
+                          key={col.key}
+                          className="absolute text-center"
+                          style={{ left: ci * (CARD_W + COL_GAP), width: CARD_W }}
+                        >
+                          <div className="text-[11.5px] font-medium">{col.title}</div>
+                          <div className="text-[10px] text-muted-foreground">{col.cards.length} 场</div>
+                        </div>
+                      ))}
+                    {layout.hasPodium && (
                       <div
-                        key={col.key}
                         className="absolute text-center"
-                        style={{ left: ci * (CARD_W + COL_GAP), width: CARD_W }}
+                        style={{ left: layout.podiumX, width: PODIUM_W }}
                       >
-                        <div className="text-[11.5px] font-medium">{col.title}</div>
-                        <div className="text-[10px] text-muted-foreground">{col.cards.length} 场</div>
+                        <div className="text-[11.5px] font-semibold text-amber-600 dark:text-amber-400">
+                          最终名次
+                        </div>
+                        <div className="text-[10px] text-muted-foreground">
+                          {podiumSlots.filter((s) => s.settled).length}/{podiumSlots.length} 席落位
+                        </div>
                       </div>
-                    ))}
+                    )}
                   </div>
                 )}
                 <div className="relative" style={{ height: layout.canvasH, width: layout.canvasW }}>
@@ -483,6 +547,58 @@ export function BracketPage() {
                       );
                     })
                   )}
+                  {layout.hasPodium &&
+                    podiumSlots.map((slot) => {
+                      const p = layout.podiumPositions.get(slot.key);
+                      if (!p) return null;
+                      const isChamp = slot.key === "champion";
+                      return (
+                        <div
+                          key={slot.key}
+                          style={{ left: p.x, top: p.y, width: PODIUM_W, height: PODIUM_H }}
+                          className={cn(
+                            "absolute flex flex-col justify-center rounded-lg border px-3 py-1.5 shadow-sm",
+                            slot.settled
+                              ? isChamp
+                                ? "border-amber-300 bg-amber-50 dark:border-amber-500/40 dark:bg-amber-500/15"
+                                : slot.key === "runnerUp"
+                                  ? "border-primary/40 bg-primary/5"
+                                  : "bg-card"
+                              : "border-dashed bg-muted/20 opacity-85"
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-1 text-[10px]">
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1 font-semibold",
+                                isChamp
+                                  ? "text-amber-700 dark:text-amber-300"
+                                  : slot.settled
+                                    ? "text-primary"
+                                    : "text-muted-foreground"
+                              )}
+                            >
+                              {isChamp && <Trophy className="h-3 w-3 shrink-0" />}
+                              {slot.rankLabel}
+                            </span>
+                            {slot.settled && slot.scoreHint ? (
+                              <span className="text-[9.5px] text-muted-foreground">
+                                {slot.scoreHint}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="mt-0.5 truncate text-[13px] font-bold text-foreground">
+                            {slot.settled ? (
+                              slot.teams.join(" / ")
+                            ) : (
+                              <span className="text-[11.5px] font-normal text-muted-foreground">
+                                {slot.placeholder}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                 </div>
               </div>
             </CardContent>

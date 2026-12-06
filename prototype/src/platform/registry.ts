@@ -16,6 +16,7 @@ export interface ProjectDefinition {
   basePath: string;
   pcEntry: string;
   mobileEntry: string;
+  portalEntry?: string;
   docsEntry: string;
   schoolDemo: string;
   version: string;
@@ -36,6 +37,7 @@ export const PROJECTS: ProjectDefinition[] = [
     basePath: "/football",
     pcEntry: "/football/dashboard",
     mobileEntry: "/football/mobile",
+    portalEntry: "/football/portal",
     docsEntry: "/football/docs",
     schoolDemo: "汉峪小学 · 2026 秋季第四届「校长杯」",
     version: "V1.0",

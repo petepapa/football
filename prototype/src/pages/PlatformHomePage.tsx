@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowUpRight, FileText, Layers, Monitor, Smartphone, Sparkles } from "lucide-react";
+import { ArrowUpRight, FileText, Globe, Layers, Monitor, Smartphone, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   ACTIVE_PROJECTS,
@@ -122,9 +122,12 @@ const ACCENT_GLOW: Record<string, string> = {
 
 function ProjectCard({ proj }: { proj: ProjectDefinition }) {
   const navigate = useNavigate();
-  const entries = [
+  const entries: { label: string; path: string; icon: typeof Monitor; external?: boolean }[] = [
     { label: "PC 管理端", path: proj.pcEntry, icon: Monitor },
     { label: "移动端", path: proj.mobileEntry, icon: Smartphone },
+    ...(proj.portalEntry
+      ? [{ label: "赛事专题页", path: proj.portalEntry, icon: Globe, external: true }]
+      : []),
     { label: "开发文档", path: proj.docsEntry, icon: FileText },
   ];
 
@@ -186,20 +189,40 @@ function ProjectCard({ proj }: { proj: ProjectDefinition }) {
           ))}
         </div>
 
-        <div className="mt-5 grid grid-cols-3 gap-2 border-t border-border/70 pt-4">
+        <div
+          className={cn(
+            "mt-5 grid gap-2 border-t border-border/70 pt-4",
+            entries.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"
+          )}
+        >
           {entries.map((e, i) => {
             const Icon = e.icon;
+            const btnCls = cn(
+              "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-[12px] font-medium transition-all",
+              i === 0
+                ? "bg-foreground text-background shadow-elev-1 hover:bg-foreground/85"
+                : "border border-border bg-card text-foreground/80 hover:border-foreground/20 hover:bg-muted/60 hover:text-foreground"
+            );
+            if (e.external) {
+              return (
+                <a
+                  key={e.path}
+                  href={e.path}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={btnCls}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {e.label}
+                </a>
+              );
+            }
             return (
               <button
                 key={e.path}
                 type="button"
                 onClick={() => navigate(e.path)}
-                className={cn(
-                  "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-[12px] font-medium transition-all",
-                  i === 0
-                    ? "bg-foreground text-background shadow-elev-1 hover:bg-foreground/85"
-                    : "border border-border bg-card text-foreground/80 hover:border-foreground/20 hover:bg-muted/60 hover:text-foreground"
-                )}
+                className={btnCls}
               >
                 <Icon className="h-3.5 w-3.5" />
                 {e.label}

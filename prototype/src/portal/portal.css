@@ -1,0 +1,323 @@
+/* ==========================================================================
+   球类赛事通用专题框架（阳光校园体育设计系统）
+   独立作用域 .bp-portal，支持足球（绿茵）/ 篮球（活力橙）/ 排球（晴空蓝）一键换肤
+   完全隔离后台原型 .dark 与 shadcn 全局样式
+   ========================================================================== */
+
+.bp-portal {
+  --bp-primary: #009944;
+  --bp-primary-deep: #047857;
+  --bp-primary-soft: #ecfdf5;
+  --bp-primary-border: #a7f3d0;
+  --bp-accent: #f59e0b;
+  --bp-canvas: #f6f9f7;
+  --bp-surface: #ffffff;
+  --bp-surface-alt: #f2f8f4;
+  --bp-ink: #0f172a;
+  --bp-ink-2: #334155;
+  --bp-muted: #64748b;
+  --bp-line: #e3ece7;
+  --bp-line-strong: #cbd8d1;
+  --bp-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px -12px rgba(4, 120, 87, 0.12);
+  --bp-shadow-hover: 0 4px 12px rgba(15, 23, 42, 0.06), 0 14px 28px -14px rgba(0, 153, 68, 0.18);
+
+  color-scheme: light;
+  background-color: var(--bp-canvas);
+  color: var(--bp-ink);
+  min-height: 100vh;
+  font-feature-settings: "tnum", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 彻底隔离后台 .dark .bg-white 的覆写 */
+.dark .bp-portal .bp-surface,
+.bp-portal .bp-surface,
+.dark .bp-portal .bg-white {
+  background-color: #ffffff;
+  color: var(--bp-ink);
+}
+
+/* 通用纯白卡片 */
+.bp-card {
+  background-color: var(--bp-surface);
+  color: var(--bp-ink);
+  border: 1px solid var(--bp-line);
+  border-radius: 16px;
+  box-shadow: var(--bp-shadow);
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.bp-card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--bp-shadow-hover);
+  border-color: var(--bp-primary);
+}
+
+/* 简约栏目标题 */
+.bp-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bp-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--bp-ink);
+}
+
+.bp-section-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background-color: var(--bp-primary);
+  flex-shrink: 0;
+}
+
+/* 按钮体系 */
+.bp-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 10px;
+  background-color: var(--bp-primary);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 8px 16px;
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+
+.bp-btn-primary:hover {
+  background-color: var(--bp-primary-deep);
+}
+
+.bp-btn-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 10px;
+  background-color: #ffffff;
+  border: 1px solid var(--bp-line-strong);
+  color: var(--bp-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 14px;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.bp-btn-outline:hover {
+  background-color: var(--bp-surface-alt);
+  border-color: var(--bp-primary);
+}
+
+/* 选项卡栏（简约下划线） */
+.bp-tab-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.bp-tab-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.bp-tab-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 11px 14px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--bp-muted);
+  white-space: nowrap;
+  transition: color 150ms ease;
+}
+
+.bp-tab-btn:hover {
+  color: var(--bp-ink);
+}
+
+.bp-tab-btn[data-active="true"] {
+  color: var(--bp-primary-deep);
+}
+
+.bp-tab-btn[data-active="true"]::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 2.5px;
+  border-radius: 2px 2px 0 0;
+  background-color: var(--bp-primary);
+}
+
+/* 筛选胶囊 */
+.bp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  padding: 5px 13px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  background-color: #ffffff;
+  border: 1px solid var(--bp-line-strong);
+  color: var(--bp-ink-2);
+  transition: all 140ms ease;
+}
+
+.bp-pill:hover {
+  border-color: var(--bp-primary);
+  color: var(--bp-primary-deep);
+}
+
+.bp-pill[data-active="true"] {
+  background-color: var(--bp-primary);
+  border-color: var(--bp-primary);
+  color: #ffffff;
+}
+
+/* 状态标签 */
+.bp-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.bp-tag-live {
+  background-color: var(--bp-primary-soft);
+  color: var(--bp-primary-deep);
+}
+
+.bp-tag-upcoming {
+  background-color: #eff6ff;
+  color: #1d4ed8;
+}
+
+.bp-tag-gold {
+  background-color: #fef3c7;
+  color: #92400e;
+}
+
+.bp-tag-danger {
+  background-color: #fee2e2;
+  color: #b91c1c;
+}
+
+.bp-tag-muted {
+  background-color: #f1f5f9;
+  color: #475569;
+}
+
+/* 清爽浅色表头表格 */
+.bp-table-wrap {
+  overflow-x: auto;
+  border-radius: 16px;
+  border: 1px solid var(--bp-line);
+  background-color: #ffffff;
+  box-shadow: var(--bp-shadow);
+}
+
+.bp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: left;
+}
+
+.bp-table thead th {
+  background-color: var(--bp-surface-alt);
+  color: var(--bp-ink-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--bp-line);
+  white-space: nowrap;
+}
+
+.bp-table tbody tr {
+  border-bottom: 1px solid var(--bp-line);
+  transition: background-color 120ms ease;
+}
+
+.bp-table tbody tr:last-child {
+  border-bottom: none;
+}
+
+.bp-table tbody tr:hover {
+  background-color: #f8fcfa;
+}
+
+.bp-table tbody td {
+  padding: 11px 12px;
+  color: var(--bp-ink);
+  vertical-align: middle;
+}
+
+/* 表单 */
+.bp-input,
+.bp-select {
+  width: 100%;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--bp-line-strong);
+  background-color: #ffffff;
+  color: var(--bp-ink);
+  font-size: 12.5px;
+  padding: 0 11px;
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.bp-input:focus,
+.bp-select:focus {
+  border-color: var(--bp-primary);
+  box-shadow: 0 0 0 3px rgba(0, 153, 68, 0.14);
+}
+
+/* 弹窗遮罩 */
+.bp-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background-color: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(5px);
+}
+
+/* 浅色晋级图背景 */
+.bp-bracket-canvas {
+  background-color: #f8fbf9;
+  background-image: radial-gradient(rgba(0, 153, 68, 0.12) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.bp-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.bp-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

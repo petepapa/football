@@ -1,11 +1,9 @@
 import * as React from "react";
 import {
-  Award,
   Check,
   ChevronDown,
   ChevronRight,
   GitBranch,
-  Medal,
   ShieldAlert,
   Sparkles,
   Trophy,
@@ -13,14 +11,19 @@ import {
 import { stages, type MatchItem } from "@/lib/data";
 import { useDrawState } from "@/lib/drawStore";
 import {
-  closeDisciplineAwards,
+  computeDisciplineCardStats,
+  computeDisciplineMvps,
+  computeDisciplineScorers,
+  computeDisciplineTeamStats,
+  computeKnockoutPodiumSlots,
   getMatchExecution,
   getMatchWinnerLoser,
   getMergedMatches,
   isMatchExecutable,
-  isPersonalGoalEvent,
   isPlaceholderTeamName,
+  sortTeamStatsByMode,
   usePrototypeState,
+  type TeamStatMode,
 } from "@/lib/prototypeStore";
 import { toast } from "@/lib/toast";
 import { TeamSideBadge } from "@/components/TeamSideBadge";
@@ -33,8 +36,8 @@ import {
 } from "../mobileSelection";
 import type { MobileScreenContext } from "../types";
 
-type DataSegment = "standings" | "bracket" | "scorers" | "stats";
-type TeamSortMode = "attack" | "defense" | "discipline";
+type DataSegment = "stage" | "players" | "stats";
+type PlayerBoardTab = "scorers" | "mvp";
 
 interface StandingRow {
   team: string;
@@ -123,22 +126,6 @@ function buildStandings(
   );
 }
 
-/** 标准竞技并列排名（1, 2, 2, 4） */
-function assignCompetitionRanks<T>(
-  items: T[],
-  getValue: (item: T) => number
-): (T & { rank: number })[] {
-  let prevVal: number | null = null;
-  let prevRank = 1;
-  return items.map((item, idx) => {
-    const val = getValue(item);
-    const rank = prevVal !== null && val === prevVal ? prevRank : idx + 1;
-    prevVal = val;
-    prevRank = rank;
-    return { ...item, rank };
-  });
-}
-
 function getRankBadgeClass(rank: number): string {
   if (rank === 1) {
     return "bg-[var(--m-amber-soft)] text-[var(--m-amber-text)] border border-[var(--m-amber-border)]";
@@ -153,6 +140,9 @@ const CARD_W = 148;
 const CARD_H = 62;
 const COL_GAP = 22;
 const ROW_GAP = 12;
+const PODIUM_W = 132;
+const PODIUM_H = 44;
+const PODIUM_GAP = 8;
 
 function MobileBracketTree({
   matches,
@@ -161,8 +151,6 @@ function MobileBracketTree({
   matches: MatchItem[];
   onSelectMatch: (m: MatchItem) => void;
 }) {
-  const scrollRef = React.useRef<HTMLDivElement | null>(null);
-
   const columns = React.useMemo(() => {
     const cols: { key: string; title: string; cards: MatchItem[] }[] = [];
     matches.forEach((m) => {
@@ -178,11 +166,16 @@ function MobileBracketTree({
     return cols;
   }, [matches]);
 
+  const podiumSlots = React.useMemo(() => computeKnockoutPodiumSlots(matches), [matches]);
+
   const layout = React.useMemo(() => {
     const maxRows = Math.max(1, ...columns.map((c) => c.cards.length));
     const baseH = maxRows * CARD_H + (maxRows - 1) * ROW_GAP;
-    const canvasW =
+    const baseMatchesW =
       columns.length * CARD_W + Math.max(0, columns.length - 1) * COL_GAP;
+    const hasPodium = podiumSlots.length > 0;
+    const podiumX = columns.length * (CARD_W + COL_GAP);
+    const canvasW = hasPodium ? podiumX + PODIUM_W : baseMatchesW;
     const positions = new Map<string, { x: number; y: number }>();
 
     columns.forEach((col, ci) => {
@@ -250,21 +243,56 @@ function MobileBracketTree({
       });
     });
 
+    // 最右侧「最终名次」卡片坐标与连线（确保绝不重叠）
+    const podiumPositions = new Map<string, { x: number; y: number }>();
+    if (hasPodium) {
+      const finalMatch = matches.find((m) => m.round === "决赛");
+      const thirdMatch = matches.find((m) => m.round === "季军赛");
+      const finalPos = finalMatch ? positions.get(finalMatch.id) : undefined;
+      const thirdPos = thirdMatch ? positions.get(thirdMatch.id) : undefined;
+
+      const finalCenterY = (finalPos?.y ?? 0) + CARD_H / 2;
+      const championY = Math.max(0, finalCenterY - PODIUM_H - PODIUM_GAP / 2);
+      const runnerUpY = championY + PODIUM_H + PODIUM_GAP;
+      podiumPositions.set("champion", { x: podiumX, y: championY });
+      podiumPositions.set("runnerUp", { x: podiumX, y: runnerUpY });
+
+      const minThirdY = runnerUpY + PODIUM_H + PODIUM_GAP + 4;
+      if (thirdMatch && thirdPos) {
+        const thirdCenterY = thirdPos.y + CARD_H / 2;
+        const thirdY = Math.max(minThirdY, thirdCenterY - PODIUM_H - PODIUM_GAP / 2);
+        const fourthY = thirdY + PODIUM_H + PODIUM_GAP;
+        podiumPositions.set("third", { x: podiumX, y: thirdY });
+        podiumPositions.set("fourth", { x: podiumX, y: fourthY });
+      } else {
+        podiumPositions.set("third", { x: podiumX, y: minThirdY });
+      }
+
+      podiumSlots.forEach((slot) => {
+        if (!slot.sourceMatch || (slot.key === "third" && !thirdMatch)) return;
+        const sp = positions.get(slot.sourceMatch.id);
+        const dp = podiumPositions.get(slot.key);
+        if (!sp || !dp) return;
+        const x1 = sp.x + CARD_W;
+        const y1 = sp.y + CARD_H / 2;
+        const x2 = dp.x;
+        const y2 = dp.y + PODIUM_H / 2;
+        const midX = x1 + (x2 - x1) / 2;
+        links.push({
+          d: `M ${x1} ${y1} H ${midX} V ${y2} H ${x2}`,
+          kind: slot.linkKind,
+        });
+      });
+    }
+
     const canvasH = Math.max(
       baseH,
-      ...Array.from(positions.values()).map((p) => p.y + CARD_H + 4)
+      ...Array.from(positions.values()).map((p) => p.y + CARD_H + 4),
+      ...Array.from(podiumPositions.values()).map((p) => p.y + PODIUM_H + 4)
     );
 
-    return { canvasH, canvasW, positions, links };
-  }, [columns, matches]);
-
-  const jumpToCol = (ci: number) => {
-    if (!scrollRef.current) return;
-    scrollRef.current.scrollTo({
-      left: Math.max(0, ci * (CARD_W + COL_GAP) - 8),
-      behavior: "smooth",
-    });
-  };
+    return { canvasH, canvasW, positions, podiumPositions, podiumX, hasPodium, links };
+  }, [columns, matches, podiumSlots]);
 
   if (matches.length === 0) {
     return (
@@ -276,25 +304,7 @@ function MobileBracketTree({
 
   return (
     <div className="space-y-2">
-      {columns.length > 1 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          {columns.map((col, ci) => (
-            <button
-              key={col.key}
-              type="button"
-              onClick={() => jumpToCol(ci)}
-              className="shrink-0 rounded-lg border border-[var(--m-border)] bg-[var(--m-surface)] px-2 py-1 text-[10.5px] font-medium text-[var(--m-fg-muted)] active:bg-[var(--m-subtle)]"
-            >
-              {col.title} · {col.cards.length}场
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div
-        ref={scrollRef}
-        className="overflow-x-auto rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] p-3"
-      >
+      <div className="overflow-x-auto rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] p-3">
         <div className="mx-auto" style={{ width: layout.canvasW }}>
           <div className="relative mb-2" style={{ height: 18 }}>
             {columns.map((col, ci) => (
@@ -306,6 +316,14 @@ function MobileBracketTree({
                 {col.title}
               </div>
             ))}
+            {layout.hasPodium && (
+              <div
+                className="absolute truncate text-center text-[10.5px] font-semibold text-[var(--m-amber-text)]"
+                style={{ left: layout.podiumX, width: PODIUM_W }}
+              >
+                最终名次
+              </div>
+            )}
           </div>
 
           <div
@@ -431,6 +449,53 @@ function MobileBracketTree({
                 );
               })
             )}
+
+            {/* 最右侧最终名次结果卡片（冠军 / 亚军 / 季军 / 殿军） */}
+            {layout.hasPodium &&
+              podiumSlots.map((slot) => {
+                const pos = layout.podiumPositions.get(slot.key);
+                if (!pos) return null;
+                const isChamp = slot.key === "champion";
+                return (
+                  <div
+                    key={slot.key}
+                    style={{ left: pos.x, top: pos.y, width: PODIUM_W, height: PODIUM_H }}
+                    className={`absolute flex flex-col justify-center rounded-lg border px-2 py-1 ${
+                      slot.settled
+                        ? isChamp
+                          ? "border-[var(--m-amber-border)] bg-[var(--m-amber-soft)]"
+                          : slot.key === "runnerUp"
+                            ? "border-[var(--m-brand-border)] bg-[var(--m-brand-soft)]"
+                            : "border-[var(--m-border)] bg-[var(--m-canvas)]"
+                        : "border-dashed border-[var(--m-border)] bg-[var(--m-canvas)] opacity-85"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[9.5px]">
+                      <span
+                        className={`inline-flex items-center gap-0.5 font-semibold ${
+                          isChamp
+                            ? "text-[var(--m-amber-text)]"
+                            : slot.settled
+                              ? "text-[var(--m-brand-text)]"
+                              : "text-[var(--m-fg-muted)]"
+                        }`}
+                      >
+                        {isChamp && <Trophy className="h-2.5 w-2.5 shrink-0" />}
+                        {slot.rankLabel}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 truncate text-[11px] font-bold text-[var(--m-fg)]">
+                      {slot.settled ? (
+                        slot.teams.join(" / ")
+                      ) : (
+                        <span className="text-[10px] font-normal text-[var(--m-fg-faint)]">
+                          {slot.placeholder}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
           </div>
         </div>
       </div>
@@ -452,18 +517,19 @@ function MobileBracketTree({
   );
 }
 
-/** F-03 数据：按设项自适应呈现积分榜、对阵图、射手榜与技术统计 */
+/** F-03 数据：一级固定 3 栏（赛况 | 球员榜 | 统计），赛况多阶段配自适应下划线阶段栏，球员榜含射手榜/MVP榜 */
 export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
-  const { disciplines, entries, closedDisciplineIds } = usePrototypeState();
+  const { disciplines } = usePrototypeState();
   const { assignments, drawnStages } = useDrawState();
 
   const [disciplineId, setDisciplineId] = React.useState<string>(
     disciplines[0]?.id ?? "d1"
   );
   const [showDisciplineSheet, setShowDisciplineSheet] = React.useState(false);
-  const [seg, setSeg] = React.useState<DataSegment>("standings");
+  const [seg, setSeg] = React.useState<DataSegment>("stage");
+  const [playerBoard, setPlayerBoard] = React.useState<PlayerBoardTab>("scorers");
 
-  const [bracketStageId, setBracketStageId] = React.useState<string>("");
+  const [activeStageId, setActiveStageId] = React.useState<string>("");
   const [bracketView, setBracketView] = React.useState<"tree" | "list">("tree");
   const [previewMatch, setPreviewMatch] = React.useState<MatchItem | null>(null);
 
@@ -471,17 +537,7 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
   const [expandCards, setExpandCards] = React.useState(false);
   const [expandTeams, setExpandTeams] = React.useState(false);
   const [expandMvps, setExpandMvps] = React.useState(false);
-  const [teamSort, setTeamSort] = React.useState<TeamSortMode>("attack");
-  const [awardsSheetOpen, setAwardsSheetOpen] = React.useState(false);
-
-  const dataTarget = useSelectedMobileDataTarget();
-  React.useEffect(() => {
-    if (!dataTarget) return;
-    setDisciplineId(dataTarget.disciplineId);
-    if (dataTarget.segment) {
-      setSeg(dataTarget.segment);
-    }
-  }, [dataTarget?.nonce]);
+  const [teamSort, setTeamSort] = React.useState<TeamStatMode>("attack");
 
   const currentDiscipline =
     disciplines.find((d) => d.id === disciplineId) ?? disciplines[0];
@@ -511,56 +567,80 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
     [realMatches]
   );
 
-  const groupStage = dStages.find((s) => s.format === "分组循环");
-  const roundRobinStage = dStages.find((s) => s.format === "循环赛");
-  const knockoutStages = React.useMemo(
-    () => dStages.filter((s) => s.format === "淘汰赛"),
-    [dStages]
+  // 一级分栏全设项固定为 3 项：赛况 | 球员榜 | 统计
+  const availableSegments = React.useMemo(
+    () => [
+      { id: "stage" as const, label: "赛况" },
+      { id: "players" as const, label: "球员榜" },
+      { id: "stats" as const, label: "统计" },
+    ],
+    []
   );
 
-  const hasStandings = Boolean(groupStage || roundRobinStage);
-  const hasBracket = knockoutStages.length > 0;
-
-  const availableSegments = React.useMemo(() => {
-    const list: { id: DataSegment; label: string }[] = [];
-    if (hasStandings) list.push({ id: "standings", label: "积分榜" });
-    if (hasBracket) list.push({ id: "bracket", label: "对阵图" });
-    list.push({ id: "scorers", label: "射手榜" });
-    list.push({ id: "stats", label: "统计" });
-    return list;
-  }, [hasStandings, hasBracket]);
-
-  // 切换设项时：若当前分栏在新设项不可用，自动切回首个可用分栏，并重置展开状态
-  React.useEffect(() => {
-    if (!availableSegments.some((s) => s.id === seg)) {
-      setSeg(availableSegments[0]?.id ?? "scorers");
-    }
-  }, [availableSegments, seg]);
-
+  // 切换设项时自动定位到“正在进行中”或“最新已开赛”阶段，避免漏看当前阶段
   React.useEffect(() => {
     setExpandScorers(false);
     setExpandCards(false);
     setExpandTeams(false);
     setExpandMvps(false);
-    const defaultKo =
-      [...knockoutStages].reverse().find((s) => s.status !== "待生成") ??
-      knockoutStages[0];
-    setBracketStageId(defaultKo?.id ?? "");
-  }, [currentDiscipline.id, knockoutStages]);
 
-  const activeKnockoutStage =
-    knockoutStages.find((s) => s.id === bracketStageId) ?? knockoutStages[0];
-  const activeKnockoutMatches = React.useMemo(
+    const inProgress = dStages.find((st) => {
+      const sm = realMatches.filter((m) => m.stageId === st.id);
+      if (sm.length === 0) return false;
+      const done = sm.filter((m) => getMatchExecution(m.id).state === "FINISHED").length;
+      return done > 0 && done < sm.length;
+    });
+    const latestActive = [...dStages].reverse().find((st) => {
+      const sm = realMatches.filter((m) => m.stageId === st.id);
+      return st.status !== "待生成" && sm.some(isMatchExecutable);
+    });
+    const fallback = [...dStages].reverse().find((st) => st.status !== "待生成") ?? dStages[0];
+    setActiveStageId((inProgress ?? latestActive ?? fallback)?.id ?? "");
+  }, [currentDiscipline.id, dStages]);
+
+  const dataTarget = useSelectedMobileDataTarget();
+  React.useEffect(() => {
+    if (!dataTarget) return;
+    setDisciplineId(dataTarget.disciplineId);
+    const targetStages = stages
+      .filter((s) => s.disciplineId === dataTarget.disciplineId)
+      .sort((a, b) => a.seq - b.seq);
+    if (dataTarget.segment === "stats") {
+      setSeg("stats");
+      return;
+    }
+    if (
+      dataTarget.segment === "players" ||
+      dataTarget.segment === "scorers" ||
+      dataTarget.segment === "mvp"
+    ) {
+      setSeg("players");
+      if (dataTarget.segment === "mvp") setPlayerBoard("mvp");
+      if (dataTarget.segment === "scorers") setPlayerBoard("scorers");
+      return;
+    }
+    setSeg("stage");
+    if (dataTarget.segment === "standings") {
+      const st = targetStages.find((s) => s.format === "分组循环" || s.format === "循环赛");
+      if (st) setActiveStageId(st.id);
+    } else if (dataTarget.segment === "bracket") {
+      const ko = [...targetStages].reverse().find((s) => s.format === "淘汰赛");
+      if (ko) setActiveStageId(ko.id);
+    }
+  }, [dataTarget?.nonce]);
+
+  const activeStage = dStages.find((s) => s.id === activeStageId) ?? dStages[0];
+  const activeStageMatches = React.useMemo(
     () =>
-      activeKnockoutStage
-        ? mergedWithDraws.filter((m) => m.stageId === activeKnockoutStage.id)
+      activeStage
+        ? mergedWithDraws.filter((m) => m.stageId === activeStage.id)
         : [],
-    [activeKnockoutStage, mergedWithDraws]
+    [activeStage, mergedWithDraws]
   );
 
   const groupTables = React.useMemo(() => {
-    if (!groupStage) return [];
-    const sMatches = realMatches.filter((m) => m.stageId === groupStage.id);
+    if (!activeStage || activeStage.format !== "分组循环") return [];
+    const sMatches = activeStageMatches.filter((m) => m.status !== "locked");
     const groupNames = Array.from(new Set(sMatches.map((m) => m.group ?? "A 组")));
     return groupNames.map((gName) => {
       const gm = sMatches.filter((m) => (m.group ?? "A 组") === gName);
@@ -575,180 +655,28 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
         rows: buildStandings(teams, gm, currentDiscipline.rules.pointsRule),
       };
     });
-  }, [groupStage, realMatches, currentDiscipline.rules.pointsRule]);
+  }, [activeStage, activeStageMatches, currentDiscipline.rules.pointsRule]);
 
   const roundRobinStandings = React.useMemo(() => {
-    if (!roundRobinStage) return [];
-    const sMatches = realMatches.filter((m) => m.stageId === roundRobinStage.id);
+    if (!activeStage || activeStage.format !== "循环赛") return [];
+    const sMatches = activeStageMatches.filter((m) => m.status !== "locked");
     const teams = Array.from(
       new Set(sMatches.flatMap((m) => [m.home, m.away]))
     ).filter((t) => Boolean(t) && !isPlaceholderTeamName(t));
     return buildStandings(teams, sMatches, currentDiscipline.rules.pointsRule);
-  }, [roundRobinStage, realMatches, currentDiscipline.rules.pointsRule]);
+  }, [activeStage, activeStageMatches, currentDiscipline.rules.pointsRule]);
 
-  // 实时聚合射手、红黄牌、MVP、球队攻防与纪律数据
+  // 共享口径计算全设项射手榜（三优先级 + 并列）、红黄牌（两黄变一红去重 + 核销）与 MVP 榜
   const derivedStats = React.useMemo(() => {
-    const scorerMap = new Map<
-      string,
-      {
-        player: string;
-        team: string;
-        goals: number;
-        freeKick: number;
-        penalty: number;
-      }
-    >();
-    const cardMap = new Map<
-      string,
-      { player: string; team: string; yellow: number; red: number }
-    >();
-    const mvpMap = new Map<string, { player: string; count: number }>();
-    const playerTeamGuess = new Map<string, string>();
-
-    const disciplineTeams = entries
-      .filter((e) => e.disciplineId === currentDiscipline.id)
-      .map((e) => e.shortName);
-    const teamMap = new Map<
-      string,
-      {
-        team: string;
-        played: number;
-        gf: number;
-        ga: number;
-        shots: number;
-        corners: number;
-        fouls: number;
-        yellow: number;
-        red: number;
-      }
-    >();
-    disciplineTeams.forEach((t) => {
-      teamMap.set(t, {
-        team: t,
-        played: 0,
-        gf: 0,
-        ga: 0,
-        shots: 0,
-        corners: 0,
-        fouls: 0,
-        yellow: 0,
-        red: 0,
-      });
-    });
-
     let totalGoals = 0;
-    let totalYellow = 0;
-    let totalRed = 0;
-
     finishedMatches.forEach((m) => {
       const rec = getMatchExecution(m.id);
-      const hs = rec.homeScore ?? 0;
-      const as = rec.awayScore ?? 0;
-      totalGoals += hs + as;
-
-      const ht = teamMap.get(m.home);
-      const at = teamMap.get(m.away);
-      if (ht) {
-        ht.played += 1;
-        ht.gf += hs;
-        ht.ga += as;
-      }
-      if (at) {
-        at.played += 1;
-        at.gf += as;
-        at.ga += hs;
-      }
-
-      if (rec.mvp) {
-        const prev = mvpMap.get(rec.mvp) ?? { player: rec.mvp, count: 0 };
-        prev.count += 1;
-        mvpMap.set(rec.mvp, prev);
-      }
-
-      rec.events.forEach((ev) => {
-        const teamName = ev.team === "home" ? m.home : m.away;
-        const ts = teamMap.get(teamName);
-        if (ev.player) {
-          playerTeamGuess.set(ev.player, teamName);
-        }
-
-        if (isPersonalGoalEvent(ev)) {
-          if (ts) ts.shots += 1;
-          if (ev.player && rec.resultType !== "forfeit") {
-            const key = `${teamName}-${ev.player}`;
-            const prev = scorerMap.get(key) ?? {
-              player: ev.player,
-              team: teamName,
-              goals: 0,
-              freeKick: 0,
-              penalty: 0,
-            };
-            prev.goals += 1;
-            if (ev.type === "free_kick_goal") prev.freeKick += 1;
-            if (ev.type === "penalty_goal") prev.penalty += 1;
-            scorerMap.set(key, prev);
-          }
-        } else if (ev.type === "shot_miss") {
-          if (ts) ts.shots += 1;
-        } else if (ev.type === "corner") {
-          if (ts) ts.corners += 1;
-        } else if (ev.type === "foul") {
-          if (ts) ts.fouls += 1;
-        } else if (ev.type === "yellow" || ev.type === "red") {
-          if (ev.type === "yellow") {
-            totalYellow += 1;
-            if (ts) ts.yellow += 1;
-          } else {
-            totalRed += 1;
-            if (ts) ts.red += 1;
-          }
-          if (ev.player) {
-            const key = `${teamName}-${ev.player}`;
-            const prev = cardMap.get(key) ?? {
-              player: ev.player,
-              team: teamName,
-              yellow: 0,
-              red: 0,
-            };
-            if (ev.type === "yellow") prev.yellow += 1;
-            if (ev.type === "red") prev.red += 1;
-            cardMap.set(key, prev);
-          }
-        }
-      });
+      totalGoals += (rec.homeScore ?? 0) + (rec.awayScore ?? 0);
     });
 
-    const sortedScorers = Array.from(scorerMap.values()).sort(
-      (a, b) => b.goals - a.goals || a.team.localeCompare(b.team)
-    );
-    const rankedScorers = assignCompetitionRanks(sortedScorers, (s) => s.goals);
-
-    const susp = currentDiscipline.rules.suspensionRule;
-    const sortedCards = Array.from(cardMap.values())
-      .map((c) => {
-        const suspended = c.red >= 1 || c.yellow >= susp.yellowCardThreshold;
-        const nearBan =
-          !suspended &&
-          susp.yellowCardThreshold > 1 &&
-          c.yellow === susp.yellowCardThreshold - 1;
-        return { ...c, suspended, nearBan };
-      })
-      .sort(
-        (a, b) =>
-          Number(b.suspended) - Number(a.suspended) ||
-          Number(b.nearBan) - Number(a.nearBan) ||
-          b.red * 3 + b.yellow - (a.red * 3 + a.yellow)
-      );
-
-    const sortedMvps = Array.from(mvpMap.values())
-      .map((item) => ({
-        ...item,
-        team: playerTeamGuess.get(item.player),
-      }))
-      .sort((a, b) => b.count - a.count);
-    const rankedMvps = assignCompetitionRanks(sortedMvps, (m) => m.count);
-
-    const teamList = Array.from(teamMap.values());
+    const rankedScorers = computeDisciplineScorers(currentDiscipline.id, realMatches);
+    const cardBundle = computeDisciplineCardStats(currentDiscipline.id, realMatches);
+    const rankedMvps = computeDisciplineMvps(currentDiscipline.id, realMatches);
 
     return {
       totalGoals,
@@ -756,36 +684,23 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
         finishedMatches.length > 0
           ? (totalGoals / finishedMatches.length).toFixed(1)
           : "0.0",
-      totalYellow,
-      totalRed,
+      totalYellow: cardBundle.totalYellow,
+      totalRed: cardBundle.totalRed,
       rankedScorers,
-      sortedCards,
+      sortedCards: cardBundle.items,
       rankedMvps,
-      teamList,
     };
-  }, [currentDiscipline, entries, finishedMatches]);
+  }, [currentDiscipline.id, finishedMatches, realMatches]);
 
-  const sortedTeams = React.useMemo(() => {
-    const list = [...derivedStats.teamList];
-    if (teamSort === "attack") {
-      return list.sort(
-        (a, b) => b.gf - a.gf || b.shots - a.shots || b.corners - a.corners
-      );
-    }
-    if (teamSort === "defense") {
-      return list.sort((a, b) => {
-        const aPlayed = a.played > 0 ? 0 : 1;
-        const bPlayed = b.played > 0 ? 0 : 1;
-        return aPlayed - bPlayed || a.ga - b.ga || b.gf - a.gf;
-      });
-    }
-    return list.sort(
-      (a, b) =>
-        b.red * 3 + b.yellow - (a.red * 3 + a.yellow) ||
-        b.fouls - a.fouls ||
-        b.played - a.played
-    );
-  }, [derivedStats.teamList, teamSort]);
+  const teamStats = React.useMemo(
+    () => computeDisciplineTeamStats(currentDiscipline.id, realMatches),
+    [currentDiscipline.id, realMatches]
+  );
+
+  const sortedTeams = React.useMemo(
+    () => sortTeamStatsByMode(teamStats.rows, teamSort),
+    [teamStats.rows, teamSort]
+  );
 
   const handleOpenMatch = (m: MatchItem) => {
     if (m.status === "locked" || m.away === "轮空") return;
@@ -799,7 +714,6 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
     ctx.navigate(rec.state === "FINISHED" ? "F-05" : "F-05A", "push");
   };
 
-  const isClosed = closedDisciplineIds.includes(currentDiscipline.id);
   const allFinished =
     realMatches.length > 0 && finishedMatches.length === realMatches.length;
   const pts = currentDiscipline.rules.pointsRule;
@@ -814,7 +728,7 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
   const visibleTeams = expandTeams ? sortedTeams : sortedTeams.slice(0, 6);
   const visibleMvps = expandMvps
     ? derivedStats.rankedMvps
-    : derivedStats.rankedMvps.slice(0, 5);
+    : derivedStats.rankedMvps.slice(0, 10);
 
   return (
     <PhoneViewport
@@ -870,93 +784,153 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
           ))}
         </div>
 
-        {/* 分栏 1：积分榜（全量展示，支持分组循环与单循环） */}
-        {seg === "standings" && (
+        {/* 分栏 1：赛况（多阶段采用自适应下划线二级栏，阶段参数置于底部） */}
+        {seg === "stage" && (
           <div className="space-y-3">
-            {groupStage &&
-              groupTables.map((gt) => (
+            {dStages.length >= 2 && (
+              <div className="border-b border-[var(--m-border-subtle)]">
                 <div
-                  key={gt.groupName}
-                  className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]"
+                  className={
+                    dStages.length <= 3
+                      ? "grid"
+                      : "flex overflow-x-auto no-scrollbar gap-4 px-1"
+                  }
+                  style={
+                    dStages.length <= 3
+                      ? { gridTemplateColumns: `repeat(${dStages.length}, minmax(0, 1fr))` }
+                      : undefined
+                  }
                 >
-                  <div className="flex items-center justify-between border-b border-[var(--m-border-subtle)] px-3 py-2.5">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
-                        {groupStage.name} · {gt.groupName}
-                      </span>
-                      <span className="rounded bg-[var(--m-brand-soft)] px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--m-brand-text)]">
-                        前2出线
+                  {dStages.map((st) => {
+                    const active = st.id === activeStage?.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setActiveStageId(st.id)}
+                        className={`relative flex items-center justify-center py-2 text-[11.5px] transition-colors ${
+                          dStages.length >= 4 ? "shrink-0 px-1" : "min-w-0 px-2"
+                        } ${
+                          active
+                            ? "font-semibold text-[var(--m-brand-text)]"
+                            : "font-medium text-[var(--m-fg-muted)]"
+                        }`}
+                      >
+                        <span className="truncate">
+                          阶段{st.seq} · {st.name}
+                        </span>
+                        {active && (
+                          <span className="absolute bottom-0 left-1/2 h-[2px] w-8 -translate-x-1/2 rounded-full bg-[var(--m-brand-text)]" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {activeStage?.format === "分组循环" &&
+              groupTables.map((gt) => {
+                const groupCompleted = gt.totalCount > 0 && gt.finishedCount === gt.totalCount;
+                const advanceCount = activeStage.isLast
+                  ? 0
+                  : Math.max(
+                      1,
+                      Math.round((activeStage.advanceTeams ?? 4) / Math.max(1, groupTables.length))
+                    );
+                return (
+                  <div
+                    key={gt.groupName}
+                    className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]"
+                  >
+                    <div className="flex items-center justify-between border-b border-[var(--m-border-subtle)] px-3 py-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
+                          {activeStage.name} · {gt.groupName}
+                        </span>
+                        {advanceCount > 0 && (
+                          <span className="rounded bg-[var(--m-brand-soft)] px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--m-brand-text)]">
+                            前{advanceCount}出线
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono text-[10px] text-[var(--m-fg-muted)]">
+                        {gt.finishedCount}/{gt.totalCount} 场
                       </span>
                     </div>
-                    <span className="font-mono text-[10px] text-[var(--m-fg-muted)]">
-                      {gt.finishedCount}/{gt.totalCount} 场
-                    </span>
-                  </div>
 
-                  <div className="grid grid-cols-[24px_minmax(0,1fr)_28px_52px_34px_34px] items-center gap-1 border-b border-[var(--m-border-subtle)] bg-[var(--m-subtle)] px-2.5 py-1.5 text-[10px] font-medium text-[var(--m-fg-muted)]">
-                    <span>#</span>
-                    <span>球队</span>
-                    <span className="text-center">赛</span>
-                    <span className="text-center">胜平负</span>
-                    <span className="text-center">净</span>
-                    <span className="text-right">积分</span>
-                  </div>
+                    <div className="grid grid-cols-[20px_minmax(0,1fr)_28px_52px_34px_34px] items-center gap-1 border-b border-[var(--m-border-subtle)] bg-[var(--m-subtle)] px-2.5 py-1.5 text-[10px] font-medium text-[var(--m-fg-muted)]">
+                      <span>#</span>
+                      <span>球队</span>
+                      <span className="text-center">赛</span>
+                      <span className="text-center">胜平负</span>
+                      <span className="text-center">净</span>
+                      <span className="text-right">积分</span>
+                    </div>
 
-                  <div className="divide-y divide-[var(--m-border-subtle)]">
-                    {gt.rows.map((row, idx) => {
-                      const qualified = idx < 2;
-                      return (
-                        <div
-                          key={row.team}
-                          className={`grid grid-cols-[24px_minmax(0,1fr)_28px_52px_34px_34px] items-center gap-1 border-l-2 px-2.5 py-2 text-[11.5px] ${
-                            qualified
-                              ? "border-l-[var(--m-brand-text)] bg-[var(--m-brand-soft)]/50"
+                    <div className="divide-y divide-[var(--m-border-subtle)]">
+                      {gt.rows.map((row, idx) => {
+                        const rank = idx + 1;
+                        const qualified = advanceCount > 0 && rank <= advanceCount;
+                        const stripeClass =
+                          advanceCount > 0
+                            ? qualified
+                              ? "border-l-[var(--m-brand-text)]"
+                              : groupCompleted
+                              ? "border-l-[var(--m-rose-text)]"
                               : "border-l-transparent"
-                          }`}
-                        >
-                          <span
-                            className={`font-mono text-[11px] font-bold ${
-                              qualified
-                                ? "text-[var(--m-brand-text)]"
-                                : "text-[var(--m-fg-muted)]"
-                            }`}
+                            : "border-l-transparent";
+                        return (
+                          <div
+                            key={row.team}
+                            className={`grid grid-cols-[20px_minmax(0,1fr)_28px_52px_34px_34px] items-center gap-1 border-l-[3px] px-2.5 py-2 text-[11.5px] ${stripeClass}`}
                           >
-                            {idx + 1}
-                          </span>
-                          <div className="flex min-w-0 items-center gap-1">
+                            <span className="font-mono text-[11px] font-medium text-[var(--m-fg-muted)]">
+                              {rank}
+                            </span>
                             <span className="truncate font-semibold text-[var(--m-fg)]">
                               {row.team}
                             </span>
-                            {qualified && (
-                              <span className="shrink-0 rounded bg-[var(--m-brand-soft)] px-1 text-[8.5px] font-semibold text-[var(--m-brand-text)]">
-                                晋
-                              </span>
-                            )}
+                            <span className="text-center font-mono text-[11px] text-[var(--m-fg-muted)]">
+                              {row.played}
+                            </span>
+                            <span className="text-center font-mono text-[10.5px] text-[var(--m-fg-muted)]">
+                              {row.win}/{row.draw}/{row.loss}
+                            </span>
+                            <span className="text-center font-mono text-[11px] text-[var(--m-fg-muted)]">
+                              {row.gd > 0 ? `+${row.gd}` : row.gd}
+                            </span>
+                            <span className="text-right font-mono text-[12px] font-bold text-[var(--m-fg)]">
+                              {row.pts}
+                            </span>
                           </div>
-                          <span className="text-center font-mono text-[11px] text-[var(--m-fg-muted)]">
-                            {row.played}
-                          </span>
-                          <span className="text-center font-mono text-[10.5px] text-[var(--m-fg-muted)]">
-                            {row.win}/{row.draw}/{row.loss}
-                          </span>
-                          <span className="text-center font-mono text-[11px] text-[var(--m-fg-muted)]">
-                            {row.gd > 0 ? `+${row.gd}` : row.gd}
-                          </span>
-                          <span className="text-right font-mono text-[12px] font-bold text-[var(--m-fg)]">
-                            {row.pts}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
+                        );
+                      })}
+                    </div>
 
-            {roundRobinStage && (
+                    {advanceCount > 0 && (
+                      <div className="flex items-center gap-3 border-t border-[var(--m-border-subtle)] bg-[var(--m-canvas)] px-3 py-1.5 text-[10px] text-[var(--m-fg-muted)]">
+                        <span className="inline-flex items-center gap-1">
+                          <span className="h-2.5 w-[3px] rounded-full bg-[var(--m-brand-text)]" />
+                          {groupCompleted ? "已晋级" : `晋级区（前${advanceCount}出线）`}
+                        </span>
+                        {groupCompleted && (
+                          <span className="inline-flex items-center gap-1">
+                            <span className="h-2.5 w-[3px] rounded-full bg-[var(--m-rose-text)]" />
+                            未出线
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+            {activeStage?.format === "循环赛" && (
               <div className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]">
                 <div className="flex items-center justify-between border-b border-[var(--m-border-subtle)] px-3 py-2.5">
                   <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
-                    {roundRobinStage.name}积分榜
+                    {activeStage.name}积分榜
                   </span>
                   <span className="text-[10px] text-[var(--m-fg-muted)]">
                     胜{pts.win} 平{pts.draw} 负{pts.loss}
@@ -965,159 +939,326 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
 
                 {roundRobinStandings.length === 0 ? (
                   <div className="px-4 py-8 text-center text-[11.5px] text-[var(--m-fg-muted)]">
-                    待上游淘汰赛晋级落位后生成榜单
+                    待上游阶段晋级落位后生成榜单
                   </div>
                 ) : (
-                  <>
-                    <div className="grid grid-cols-[24px_minmax(0,1fr)_28px_52px_34px_34px] items-center gap-1 border-b border-[var(--m-border-subtle)] bg-[var(--m-subtle)] px-2.5 py-1.5 text-[10px] font-medium text-[var(--m-fg-muted)]">
-                      <span>#</span>
-                      <span>球队</span>
-                      <span className="text-center">赛</span>
-                      <span className="text-center">胜平负</span>
-                      <span className="text-center">净</span>
-                      <span className="text-right">积分</span>
-                    </div>
-                    <div className="divide-y divide-[var(--m-border-subtle)]">
-                      {roundRobinStandings.map((row, idx) => (
-                        <div
-                          key={row.team}
-                          className="grid grid-cols-[24px_minmax(0,1fr)_28px_52px_34px_34px] items-center gap-1 px-2.5 py-2 text-[11.5px]"
-                        >
-                          <span className="font-mono text-[11px] font-bold text-[var(--m-brand-text)]">
-                            {idx + 1}
-                          </span>
-                          <span className="truncate font-semibold text-[var(--m-fg)]">
-                            {row.team}
-                          </span>
-                          <span className="text-center font-mono text-[11px] text-[var(--m-fg-muted)]">
-                            {row.played}
-                          </span>
-                          <span className="text-center font-mono text-[10.5px] text-[var(--m-fg-muted)]">
-                            {row.win}/{row.draw}/{row.loss}
-                          </span>
-                          <span className="text-center font-mono text-[11px] text-[var(--m-fg-muted)]">
-                            {row.gd > 0 ? `+${row.gd}` : row.gd}
-                          </span>
-                          <span className="text-right font-mono text-[12px] font-bold text-[var(--m-fg)]">
-                            {row.pts}
-                          </span>
+                  (() => {
+                    const rrAdvanceCount = !activeStage.isLast ? activeStage.advanceTeams ?? 0 : 0;
+                    const rrMatches = activeStageMatches.filter((m) => m.status !== "locked");
+                    const rrCompleted =
+                      rrMatches.length > 0 &&
+                      rrMatches.every((m) => getMatchExecution(m.id).state === "FINISHED");
+                    return (
+                      <>
+                        <div className="grid grid-cols-[20px_minmax(0,1fr)_28px_52px_34px_34px] items-center gap-1 border-b border-[var(--m-border-subtle)] bg-[var(--m-subtle)] px-2.5 py-1.5 text-[10px] font-medium text-[var(--m-fg-muted)]">
+                          <span>#</span>
+                          <span>球队</span>
+                          <span className="text-center">赛</span>
+                          <span className="text-center">胜平负</span>
+                          <span className="text-center">净</span>
+                          <span className="text-right">积分</span>
                         </div>
-                      ))}
-                    </div>
-                  </>
+                        <div className="divide-y divide-[var(--m-border-subtle)]">
+                          {roundRobinStandings.map((row, idx) => {
+                            const rank = idx + 1;
+                            const qualified = rrAdvanceCount > 0 && rank <= rrAdvanceCount;
+                            const stripeClass =
+                              rrAdvanceCount > 0
+                                ? qualified
+                                  ? "border-l-[var(--m-brand-text)]"
+                                  : rrCompleted
+                                  ? "border-l-[var(--m-rose-text)]"
+                                  : "border-l-transparent"
+                                : "border-l-transparent";
+                            return (
+                              <div
+                                key={row.team}
+                                className={`grid grid-cols-[20px_minmax(0,1fr)_28px_52px_34px_34px] items-center gap-1 border-l-[3px] px-2.5 py-2 text-[11.5px] ${stripeClass}`}
+                              >
+                                <span className="font-mono text-[11px] font-medium text-[var(--m-fg-muted)]">
+                                  {rank}
+                                </span>
+                                <span className="truncate font-semibold text-[var(--m-fg)]">
+                                  {row.team}
+                                </span>
+                                <span className="text-center font-mono text-[11px] text-[var(--m-fg-muted)]">
+                                  {row.played}
+                                </span>
+                                <span className="text-center font-mono text-[10.5px] text-[var(--m-fg-muted)]">
+                                  {row.win}/{row.draw}/{row.loss}
+                                </span>
+                                <span className="text-center font-mono text-[11px] text-[var(--m-fg-muted)]">
+                                  {row.gd > 0 ? `+${row.gd}` : row.gd}
+                                </span>
+                                <span className="text-right font-mono text-[12px] font-bold text-[var(--m-fg)]">
+                                  {row.pts}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    );
+                  })()
                 )}
               </div>
             )}
 
-            {(groupStage || roundRobinStage) && (
-              <div className="flex items-center justify-between px-1 text-[10px] text-[var(--m-fg-faint)]">
-                <span>积分规则：胜{pts.win} 平{pts.draw} 负{pts.loss}</span>
-                <span>同分先比胜负关系，次比净胜球</span>
+            {activeStage?.format === "淘汰赛" && (
+              <KnockoutBracketBrowser
+                disciplineName={currentDiscipline.name}
+                knockoutStages={[activeStage]}
+                activeKnockoutStage={activeStage}
+                bracketStageId={activeStage.id}
+                setBracketStageId={setActiveStageId}
+                bracketView={bracketView}
+                setBracketView={setBracketView}
+                drawnStages={drawnStages}
+                activeKnockoutMatches={activeStageMatches}
+                onSelectMatch={handleOpenMatch}
+                hideStagePills={dStages.length >= 2}
+              />
+            )}
+
+            {activeStage && (
+              <div className="space-y-1 rounded-lg bg-[var(--m-subtle)] px-2.5 py-2 text-[10px] text-[var(--m-fg-faint)]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-[var(--m-fg-muted)]">
+                    {activeStage.format}
+                  </span>
+                  <span className="truncate">{activeStage.config}</span>
+                </div>
+                {(activeStage.format === "分组循环" || activeStage.format === "循环赛") && (
+                  <div className="flex items-center justify-between border-t border-[var(--m-border-subtle)] pt-1">
+                    <span>积分规则：胜{pts.win} 平{pts.draw} 负{pts.loss}</span>
+                    <span>同分先比胜负关系，次比净胜球</span>
+                  </div>
+                )}
               </div>
             )}
           </div>
         )}
 
-        {/* 分栏 2：淘汰赛对阵图（复用 KnockoutBracketBrowser） */}
-        {seg === "bracket" && (
-          <KnockoutBracketBrowser
-            knockoutStages={knockoutStages}
-            activeKnockoutStage={activeKnockoutStage}
-            bracketStageId={bracketStageId}
-            setBracketStageId={setBracketStageId}
-            bracketView={bracketView}
-            setBracketView={setBracketView}
-            drawnStages={drawnStages}
-            activeKnockoutMatches={activeKnockoutMatches}
-            onSelectMatch={handleOpenMatch}
-          />
-        )}
-
-        {/* 分栏 3：射手榜（标准并列排名 · 默认 Top 10 可展开） */}
-        {seg === "scorers" && (
-          <div className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]">
-            <div className="flex items-center justify-between border-b border-[var(--m-border-subtle)] px-3 py-2.5">
-              <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
-                射手榜
-              </span>
-              <span className="text-[10.5px] text-[var(--m-fg-muted)]">
-                {derivedStats.rankedScorers.length > 0
-                  ? `已进球 ${derivedStats.rankedScorers.length} 人`
-                  : "零值隐藏"}
-              </span>
+        {/* 分栏 2：球员榜（射手榜 | MVP 榜 · 统一样式 · 榜首并列左亮绿条） */}
+        {seg === "players" && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 border-b border-[var(--m-border-subtle)]">
+              {[
+                { id: "scorers" as const, label: "射手榜" },
+                { id: "mvp" as const, label: "MVP 榜" },
+              ].map((sub) => {
+                const active = playerBoard === sub.id;
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setPlayerBoard(sub.id)}
+                    className={`relative flex items-center justify-center py-2 text-[11.5px] transition-colors ${
+                      active
+                        ? "font-semibold text-[var(--m-brand-text)]"
+                        : "font-medium text-[var(--m-fg-muted)]"
+                    }`}
+                  >
+                    <span>{sub.label}</span>
+                    {active && (
+                      <span className="absolute bottom-0 left-1/2 h-[2px] w-8 -translate-x-1/2 rounded-full bg-[var(--m-brand-text)]" />
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
-            {derivedStats.rankedScorers.length === 0 ? (
-              <div className="px-4 py-10 text-center text-[12px] text-[var(--m-fg-muted)]">
-                暂无个人进球记录
-              </div>
-            ) : (
+            {playerBoard === "scorers" && (
               <>
-                <div className="divide-y divide-[var(--m-border-subtle)]">
-                  {visibleScorers.map((s) => (
-                    <div
-                      key={`${s.team}-${s.player}`}
-                      className="flex items-center justify-between gap-2 px-3 py-2.5"
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <span
-                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold ${getRankBadgeClass(
-                            s.rank
-                          )}`}
-                        >
-                          {s.rank}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="truncate text-[12.5px] font-semibold text-[var(--m-fg)]">
-                              {s.player}
-                            </span>
-                            {s.freeKick > 0 && (
-                              <span className="shrink-0 rounded bg-[var(--m-sky-soft)] px-1 py-0.5 text-[9px] font-medium text-[var(--m-sky-text)]">
-                                任意球{s.freeKick}
+                <div className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]">
+                  <div className="flex items-center justify-between border-b border-[var(--m-border-subtle)] px-3 py-2.5">
+                    <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
+                      射手榜
+                    </span>
+                    <span className="text-[10.5px] text-[var(--m-fg-muted)]">
+                      {derivedStats.rankedScorers.length > 0
+                        ? `已进球 ${derivedStats.rankedScorers.length} 人 · 同球少点球居前`
+                        : "零值隐藏"}
+                    </span>
+                  </div>
+
+                  {derivedStats.rankedScorers.length === 0 ? (
+                    <div className="px-4 py-10 text-center text-[12px] text-[var(--m-fg-muted)]">
+                      暂无个人进球记录
+                    </div>
+                  ) : (
+                    <>
+                      <div className="divide-y divide-[var(--m-border-subtle)]">
+                        {visibleScorers.map((s) => (
+                          <div
+                            key={`${s.team}-${s.player}`}
+                            className={`flex items-center justify-between gap-2 border-l-[3px] px-3 py-2.5 ${
+                              s.rank === 1
+                                ? "border-l-[var(--m-brand-text)]"
+                                : "border-l-transparent"
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span
+                                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold ${getRankBadgeClass(
+                                  s.rank
+                                )}`}
+                              >
+                                {s.rank}
                               </span>
-                            )}
-                            {s.penalty > 0 && (
-                              <span className="shrink-0 rounded bg-[var(--m-amber-soft)] px-1 py-0.5 text-[9px] font-medium text-[var(--m-amber-text)]">
-                                点球{s.penalty}
-                              </span>
-                            )}
+                              <div className="min-w-0">
+                                <div className="truncate text-[12.5px] font-semibold text-[var(--m-fg)]">
+                                  {s.player}
+                                </div>
+                                <div className="text-[10.5px] text-[var(--m-fg-muted)]">
+                                  {s.team} · 出场{s.matchesPlayed}场
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="shrink-0 text-right">
+                              <div className="leading-none">
+                                <span className="font-mono text-[15px] font-bold text-[var(--m-brand-text)]">
+                                  {s.goals}
+                                </span>
+                                <span className="ml-0.5 text-[10.5px] text-[var(--m-fg-muted)]">
+                                  球
+                                </span>
+                              </div>
+                              {(s.penaltyGoals > 0 || s.freeKickGoals > 0) && (
+                                <div className="mt-1 flex items-center justify-end gap-1 whitespace-nowrap text-[10px] leading-none">
+                                  {s.penaltyGoals > 0 && (
+                                    <span className="font-medium text-[var(--m-amber-text)]">
+                                      点球 {s.penaltyGoals}
+                                    </span>
+                                  )}
+                                  {s.penaltyGoals > 0 && s.freeKickGoals > 0 && (
+                                    <span className="text-[var(--m-fg-faint)]">·</span>
+                                  )}
+                                  {s.freeKickGoals > 0 && (
+                                    <span className="font-medium text-[var(--m-sky-text)]">
+                                      任意球 {s.freeKickGoals}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
                           </div>
-                          <div className="text-[10.5px] text-[var(--m-fg-muted)]">
-                            {s.team}
-                          </div>
-                        </div>
+                        ))}
                       </div>
 
-                      <div className="shrink-0 text-right">
-                        <span className="font-mono text-[15px] font-bold text-[var(--m-brand-text)]">
-                          {s.goals}
-                        </span>
-                        <span className="ml-0.5 text-[10.5px] text-[var(--m-fg-muted)]">
-                          球
-                        </span>
-                      </div>
-                    </div>
-                  ))}
+                      {derivedStats.rankedScorers.length > 10 && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandScorers((v) => !v)}
+                          className="w-full border-t border-[var(--m-border-subtle)] bg-[var(--m-canvas)] py-2 text-center text-[11.5px] font-semibold text-[var(--m-brand-text)] active:bg-[var(--m-subtle)]"
+                        >
+                          {expandScorers
+                            ? "收起至前 10"
+                            : `展开全部（共 ${derivedStats.rankedScorers.length} 人）`}
+                        </button>
+                      )}
+                    </>
+                  )}
                 </div>
 
-                {derivedStats.rankedScorers.length > 10 && (
-                  <button
-                    type="button"
-                    onClick={() => setExpandScorers((v) => !v)}
-                    className="w-full border-t border-[var(--m-border-subtle)] bg-[var(--m-canvas)] py-2 text-center text-[11.5px] font-semibold text-[var(--m-brand-text)] active:bg-[var(--m-subtle)]"
-                  >
-                    {expandScorers
-                      ? "收起至前 10"
-                      : `展开全部（共 ${derivedStats.rankedScorers.length} 人）`}
-                  </button>
-                )}
+                <div className="rounded-lg bg-[var(--m-subtle)] px-2.5 py-2 text-[10px] leading-relaxed text-[var(--m-fg-faint)]">
+                  总进球 = 运动战 + 任意球 + 常规/加时点球；同球少点球、少场次居前，仍同并列。
+                </div>
+              </>
+            )}
+
+            {playerBoard === "mvp" && (
+              <>
+                <div className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]">
+                  <div className="flex items-center justify-between border-b border-[var(--m-border-subtle)] px-3 py-2.5">
+                    <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
+                      全场 MVP 榜
+                    </span>
+                    <span className="text-[10.5px] text-[var(--m-fg-muted)]">
+                      {derivedStats.rankedMvps.length > 0
+                        ? `已获奖 ${derivedStats.rankedMvps.length} 人 · 同次并列排名`
+                        : "按单场最佳累计"}
+                    </span>
+                  </div>
+
+                  {derivedStats.rankedMvps.length === 0 ? (
+                    <div className="px-4 py-10 text-center text-[12px] text-[var(--m-fg-muted)]">
+                      暂无全场 MVP 记录
+                    </div>
+                  ) : (
+                    <>
+                      <div className="divide-y divide-[var(--m-border-subtle)]">
+                        {visibleMvps.map((item) => (
+                          <div
+                            key={`${item.team ?? ""}-${item.player}`}
+                            className={`flex items-center justify-between gap-2 border-l-[3px] px-3 py-2.5 ${
+                              item.rank === 1
+                                ? "border-l-[var(--m-brand-text)]"
+                                : "border-l-transparent"
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span
+                                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold ${getRankBadgeClass(
+                                  item.rank
+                                )}`}
+                              >
+                                {item.rank}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="truncate text-[12.5px] font-semibold text-[var(--m-fg)]">
+                                  {item.player}
+                                </div>
+                                <div className="text-[10.5px] text-[var(--m-fg-muted)]">
+                                  {item.team ? `${item.team} · ` : ""}出场{item.matchesPlayed}场
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="shrink-0 text-right">
+                              <div className="leading-none">
+                                <span className="font-mono text-[15px] font-bold text-[var(--m-brand-text)]">
+                                  {item.count}
+                                </span>
+                                <span className="ml-0.5 text-[10.5px] text-[var(--m-fg-muted)]">
+                                  次
+                                </span>
+                              </div>
+                              {item.goals > 0 && (
+                                <div className="mt-1 whitespace-nowrap text-[10px] leading-none text-[var(--m-fg-muted)]">
+                                  进球 {item.goals}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {derivedStats.rankedMvps.length > 10 && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandMvps((v) => !v)}
+                          className="w-full border-t border-[var(--m-border-subtle)] bg-[var(--m-canvas)] py-2 text-center text-[11.5px] font-semibold text-[var(--m-brand-text)] active:bg-[var(--m-subtle)]"
+                        >
+                          {expandMvps
+                            ? "收起至前 10"
+                            : `展开全部（共 ${derivedStats.rankedMvps.length} 人）`}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                <div className="rounded-lg bg-[var(--m-subtle)] px-2.5 py-2 text-[10px] leading-relaxed text-[var(--m-fg-faint)]">
+                  按累计当选全场最佳次数排名，同次数保持并列；出场场次与进球数作为金球奖评选辅助参考。
+                </div>
               </>
             )}
           </div>
         )}
 
-        {/* 分栏 4：统计（赛况总览 + 红黄牌停赛 + 球队攻防纪律 + MVP + 表彰闭环） */}
+        {/* 分栏 3：统计（赛况总览 + 红黄牌停赛 + 球队攻防纪律） */}
         {seg === "stats" && (
           <div className="space-y-3">
             {/* 4 格核心指标条 */}
@@ -1148,86 +1289,126 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
               ))}
             </div>
 
-            {/* 红黄牌与停赛预警 */}
-            <div className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]">
-              <div className="flex items-center justify-between border-b border-[var(--m-border-subtle)] px-3 py-2.5">
-                <div className="flex items-center gap-1.5">
-                  <ShieldAlert className="h-3.5 w-3.5 text-[var(--m-amber-text)]" />
-                  <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
-                    纪律与停赛预警
-                  </span>
-                </div>
-                <span className="text-[10px] text-[var(--m-fg-muted)]">
-                  {susp.yellowCardThreshold}黄停{susp.yellowBanMatches}场 · 1红停
-                  {susp.redBanMatches}场
-                </span>
-              </div>
-
-              {derivedStats.sortedCards.length === 0 ? (
-                <div className="px-4 py-6 text-center text-[11.5px] text-[var(--m-fg-muted)]">
-                  暂无红黄牌记录
-                </div>
-              ) : (
-                <>
-                  <div className="divide-y divide-[var(--m-border-subtle)]">
-                    {visibleCards.map((c) => (
-                      <div
-                        key={`${c.team}-${c.player}`}
-                        className="flex items-center justify-between gap-2 px-3 py-2 text-[11.5px]"
-                      >
-                        <div className="min-w-0">
-                          <span className="font-semibold text-[var(--m-fg)]">
-                            {c.player}
-                          </span>
-                          <span className="ml-1.5 text-[10.5px] text-[var(--m-fg-muted)]">
-                            {c.team}
-                          </span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1">
-                          {c.yellow > 0 && (
-                            <span className="rounded bg-[var(--m-amber-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--m-amber-text)]">
-                              {c.yellow}黄
-                            </span>
-                          )}
-                          {c.red > 0 && (
-                            <span className="rounded bg-[var(--m-rose-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--m-rose-text)]">
-                              {c.red}红
-                            </span>
-                          )}
-                          {c.suspended && (
-                            <span className="rounded bg-[var(--m-rose-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--m-rose-text)]">
-                              下场停赛
-                            </span>
-                          )}
-                          {c.nearBan && (
-                            <span className="rounded bg-[var(--m-amber-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--m-amber-text)]">
-                              差1黄停赛
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+            {/* 停赛名单与红黄牌 */}
+            {(() => {
+              const suspendedCards = derivedStats.sortedCards.filter((c) => c.suspended);
+              return (
+                <div className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]">
+                  <div className="flex items-center justify-between border-b border-[var(--m-border-subtle)] px-3 py-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <ShieldAlert className="h-3.5 w-3.5 text-[var(--m-rose-text)]" />
+                      <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
+                        停赛名单与红黄牌
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-[var(--m-fg-muted)]">
+                      {susp.yellowCardThreshold}黄停{susp.yellowBanMatches}场 · 1红停
+                      {susp.redBanMatches}场
+                    </span>
                   </div>
-                  {derivedStats.sortedCards.length > 5 && (
-                    <button
-                      type="button"
-                      onClick={() => setExpandCards((v) => !v)}
-                      className="w-full border-t border-[var(--m-border-subtle)] bg-[var(--m-canvas)] py-2 text-center text-[11px] font-semibold text-[var(--m-brand-text)]"
-                    >
-                      {expandCards
-                        ? "收起"
-                        : `展开全部（${derivedStats.sortedCards.length} 人）`}
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
 
-            {/* 球队攻防与纪律榜 */}
+                  {/* 上区：当前停赛名单（老师赛前核对核心） */}
+                  <div className="border-b border-[var(--m-border-subtle)] bg-[var(--m-canvas)]/70 px-3 py-2.5">
+                    <div className="mb-1.5 flex items-center justify-between text-[10.5px]">
+                      <span className="font-semibold text-[var(--m-fg-muted)]">
+                        当前停赛名单
+                      </span>
+                      {suspendedCards.length > 0 && (
+                        <span className="font-semibold text-[var(--m-rose-text)]">
+                          共 {suspendedCards.length} 人下场不可出场
+                        </span>
+                      )}
+                    </div>
+                    {suspendedCards.length === 0 ? (
+                      <div className="rounded-lg bg-[var(--m-brand-soft)]/50 px-2.5 py-1.5 text-[11px] font-medium text-[var(--m-brand-text)]">
+                        当前无停赛球员，所有球员均可正常出场
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {suspendedCards.map((c) => (
+                          <div
+                            key={`ban-${c.team}-${c.player}`}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-[var(--m-rose-border)]/60 bg-[var(--m-rose-soft)]/60 px-2.5 py-2 text-[11.5px]"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-semibold text-[var(--m-fg)]">
+                                {c.player}
+                              </span>
+                              <span className="ml-1.5 text-[10.5px] text-[var(--m-fg-muted)]">
+                                {c.team}
+                              </span>
+                            </div>
+                            <span className="shrink-0 rounded bg-[var(--m-rose-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--m-rose-text)]">
+                              下场停赛 {c.pendingBanMatches} 场
+                              {c.banReason ? ` · ${c.banReason}` : ""}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 下区：客观红黄牌记录（不展示“差1黄停赛”冗余标签） */}
+                  {derivedStats.sortedCards.length === 0 ? (
+                    <div className="px-4 py-5 text-center text-[11.5px] text-[var(--m-fg-muted)]">
+                      暂无红黄牌记录
+                    </div>
+                  ) : (
+                    <>
+                      <div className="px-3 pt-2 pb-1 text-[10.5px] font-semibold text-[var(--m-fg-muted)]">
+                        红黄牌记录
+                      </div>
+                      <div className="divide-y divide-[var(--m-border-subtle)]">
+                        {visibleCards.map((c) => (
+                          <div
+                            key={`${c.team}-${c.player}`}
+                            className="flex items-center justify-between gap-2 px-3 py-2 text-[11.5px]"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-semibold text-[var(--m-fg)]">
+                                {c.player}
+                              </span>
+                              <span className="ml-1.5 text-[10.5px] text-[var(--m-fg-muted)]">
+                                {c.team}
+                              </span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              {c.red > 0 && (
+                                <span className="rounded bg-[var(--m-rose-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--m-rose-text)]">
+                                  {c.red}红
+                                </span>
+                              )}
+                              {c.yellow > 0 && (
+                                <span className="rounded bg-[var(--m-amber-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--m-amber-text)]">
+                                  {c.yellow}黄
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {derivedStats.sortedCards.length > 5 && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandCards((v) => !v)}
+                          className="w-full border-t border-[var(--m-border-subtle)] bg-[var(--m-canvas)] py-2 text-center text-[11px] font-semibold text-[var(--m-brand-text)]"
+                        >
+                          {expandCards
+                            ? "收起"
+                            : `展开全部（${derivedStats.sortedCards.length} 人）`}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* 球队数据榜：三维度联动切列 + 零值列自适应 */}
             <div className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]">
               <div className="flex items-center justify-between gap-2 border-b border-[var(--m-border-subtle)] px-3 py-2.5">
                 <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
-                  球队攻防统计
+                  球队数据榜
                 </span>
                 <div className="flex rounded-lg bg-[var(--m-subtle)] p-0.5 text-[10px]">
                   {[
@@ -1239,7 +1420,7 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                       key={mode.id}
                       type="button"
                       onClick={() => setTeamSort(mode.id)}
-                      className={`rounded-md px-2 py-0.5 font-medium ${
+                      className={`rounded-md px-2 py-0.5 font-medium transition ${
                         teamSort === mode.id
                           ? "bg-[var(--m-elevated)] font-semibold text-[var(--m-fg)] shadow-sm"
                           : "text-[var(--m-fg-muted)]"
@@ -1251,155 +1432,259 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-[minmax(0,1fr)_48px_36px_36px_36px_42px] items-center gap-1 border-b border-[var(--m-border-subtle)] bg-[var(--m-subtle)] px-2.5 py-1.5 text-[10px] font-medium text-[var(--m-fg-muted)]">
-                <span>球队</span>
-                <span className="text-center">进/失</span>
-                <span className="text-center">射门</span>
-                <span className="text-center">角球</span>
-                <span className="text-center">犯规</span>
-                <span className="text-right">黄/红</span>
-              </div>
-
-              <div className="divide-y divide-[var(--m-border-subtle)]">
-                {visibleTeams.map((t) => (
-                  <div
-                    key={t.team}
-                    className="grid grid-cols-[minmax(0,1fr)_48px_36px_36px_36px_42px] items-center gap-1 px-2.5 py-2 text-[11px]"
-                  >
-                    <span className="truncate font-semibold text-[var(--m-fg)]">
-                      {t.team}
-                    </span>
-                    <span className="text-center font-mono text-[var(--m-fg)]">
-                      {t.gf}/{t.ga}
-                    </span>
-                    <span className="text-center font-mono text-[var(--m-fg-muted)]">
-                      {t.shots}
-                    </span>
-                    <span className="text-center font-mono text-[var(--m-fg-muted)]">
-                      {t.corners}
-                    </span>
-                    <span className="text-center font-mono text-[var(--m-fg-muted)]">
-                      {t.fouls}
-                    </span>
-                    <span className="text-right font-mono text-[var(--m-fg-muted)]">
-                      {t.yellow}/{t.red}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              {sortedTeams.length > 6 && (
-                <button
-                  type="button"
-                  onClick={() => setExpandTeams((v) => !v)}
-                  className="w-full border-t border-[var(--m-border-subtle)] bg-[var(--m-canvas)] py-2 text-center text-[11px] font-semibold text-[var(--m-brand-text)]"
-                >
-                  {expandTeams ? "收起" : `展开全部（${sortedTeams.length} 队）`}
-                </button>
-              )}
-            </div>
-
-            {/* 全场 MVP 榜 */}
-            <div className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]">
-              <div className="flex items-center justify-between border-b border-[var(--m-border-subtle)] px-3 py-2.5">
-                <div className="flex items-center gap-1.5">
-                  <Medal className="h-3.5 w-3.5 text-[var(--m-brand-text)]" />
-                  <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
-                    全场 MVP 榜
-                  </span>
-                </div>
-                <span className="text-[10px] text-[var(--m-fg-muted)]">
-                  {derivedStats.rankedMvps.length} 人获奖
-                </span>
-              </div>
-
-              {derivedStats.rankedMvps.length === 0 ? (
+              {!teamStats.hasPlayedMatches ? (
                 <div className="px-4 py-6 text-center text-[11.5px] text-[var(--m-fg-muted)]">
-                  暂无全场 MVP 记录
+                  暂无已完赛场次，首场完赛后自动生成攻防与纪律榜
                 </div>
               ) : (
                 <>
-                  <div className="divide-y divide-[var(--m-border-subtle)]">
-                    {visibleMvps.map((item) => (
+                  {teamSort === "attack" && (
+                    <>
                       <div
-                        key={item.player}
-                        className="flex items-center justify-between px-3 py-2 text-[11.5px]"
+                        className={`grid items-center gap-1 border-b border-[var(--m-border-subtle)] bg-[var(--m-subtle)] px-2.5 py-1.5 text-[10px] font-medium text-[var(--m-fg-muted)] ${
+                          teamStats.hasShots
+                            ? "grid-cols-[18px_minmax(0,1fr)_24px_42px_36px_36px]"
+                            : "grid-cols-[18px_minmax(0,1fr)_28px_46px_44px]"
+                        }`}
                       >
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`flex h-5 w-5 items-center justify-center rounded-full font-mono text-[10px] font-bold ${getRankBadgeClass(
-                              item.rank
-                            )}`}
+                        <span>#</span>
+                        <span>球队</span>
+                        <span className="text-center">场</span>
+                        <span className="text-center font-semibold text-[var(--m-brand-text)]">
+                          进球↓
+                        </span>
+                        <span className="text-center">场均</span>
+                        {teamStats.hasShots && <span className="text-right">射门</span>}
+                      </div>
+                      <div className="divide-y divide-[var(--m-border-subtle)]">
+                        {visibleTeams.map((t, idx) => (
+                          <div
+                            key={t.team}
+                            className={`grid items-center gap-1 px-2.5 py-2 text-[11px] ${
+                              teamStats.hasShots
+                                ? "grid-cols-[18px_minmax(0,1fr)_24px_42px_36px_36px]"
+                                : "grid-cols-[18px_minmax(0,1fr)_28px_46px_44px]"
+                            } ${t.played === 0 ? "opacity-65" : ""}`}
                           >
-                            {item.rank}
-                          </span>
-                          <span className="font-semibold text-[var(--m-fg)]">
-                            {item.player}
-                          </span>
-                          {item.team && (
-                            <span className="text-[10.5px] text-[var(--m-fg-muted)]">
-                              {item.team}
+                            <span
+                              className={`font-mono text-[11px] font-medium ${
+                                t.played > 0
+                                  ? "text-[var(--m-fg-muted)]"
+                                  : "text-[var(--m-fg-faint)]"
+                              }`}
+                            >
+                              {t.played > 0 ? idx + 1 : "-"}
                             </span>
-                          )}
-                        </div>
-                        <span className="font-mono font-bold text-[var(--m-brand-text)]">
-                          {item.count} 次
+                            <span className="truncate font-semibold text-[var(--m-fg)]">
+                              {t.team}
+                            </span>
+                            <span className="text-center font-mono text-[var(--m-fg-muted)]">
+                              {t.played}
+                            </span>
+                            <span className="text-center font-mono font-bold text-[var(--m-brand-text)]">
+                              {t.played > 0 ? t.gf : "-"}
+                            </span>
+                            <span className="text-center font-mono text-[var(--m-fg-muted)]">
+                              {t.played > 0 ? t.goalsPerMatch.toFixed(1) : "-"}
+                            </span>
+                            {teamStats.hasShots && (
+                              <span className="text-right font-mono text-[var(--m-fg-muted)]">
+                                {t.played > 0 ? t.shots : "-"}
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+
+                  {teamSort === "defense" && (
+                    <>
+                      <div className="grid grid-cols-[18px_minmax(0,1fr)_24px_48px_32px_36px] items-center gap-1 border-b border-[var(--m-border-subtle)] bg-[var(--m-subtle)] px-2.5 py-1.5 text-[10px] font-medium text-[var(--m-fg-muted)]">
+                        <span>#</span>
+                        <span>球队</span>
+                        <span className="text-center">场</span>
+                        <span className="text-center font-semibold text-[var(--m-brand-text)]">
+                          场均失↑
+                        </span>
+                        <span className="text-center">失球</span>
+                        <span className="text-right">0失球</span>
+                      </div>
+                      <div className="divide-y divide-[var(--m-border-subtle)]">
+                        {visibleTeams.map((t, idx) => {
+                          const belowThreshold = t.played > 0 && !t.qualified;
+                          return (
+                            <div
+                              key={t.team}
+                              className={`grid grid-cols-[18px_minmax(0,1fr)_24px_48px_32px_36px] items-center gap-1 px-2.5 py-2 text-[11px] ${
+                                belowThreshold || t.played === 0 ? "opacity-65" : ""
+                              }`}
+                            >
+                              <span
+                                className={`font-mono text-[11px] font-medium ${
+                                  t.qualified
+                                    ? "text-[var(--m-fg-muted)]"
+                                    : "text-[var(--m-fg-faint)]"
+                                }`}
+                              >
+                                {t.qualified ? idx + 1 : "-"}
+                              </span>
+                              <span className="truncate font-semibold text-[var(--m-fg)]">
+                                {t.team}
+                              </span>
+                              <span className="text-center font-mono text-[var(--m-fg-muted)]">
+                                {t.played}
+                              </span>
+                              <span className="text-center font-mono font-bold text-[var(--m-brand-text)]">
+                                {t.played > 0 ? t.concededPerMatch.toFixed(1) : "-"}
+                              </span>
+                              <span className="text-center font-mono text-[var(--m-fg-muted)]">
+                                {t.played > 0 ? t.ga : "-"}
+                              </span>
+                              <span className="text-right font-mono text-[var(--m-fg-muted)]">
+                                {t.played > 0 ? t.cleanSheets : "-"}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+
+                  {teamSort === "discipline" && (
+                    <>
+                      <div
+                        className={`grid items-center gap-1 border-b border-[var(--m-border-subtle)] bg-[var(--m-subtle)] px-2.5 py-1.5 text-[10px] font-medium text-[var(--m-fg-muted)] ${
+                          teamStats.hasFouls
+                            ? "grid-cols-[18px_minmax(0,1fr)_20px_28px_54px_58px]"
+                            : "grid-cols-[18px_minmax(0,1fr)_22px_58px_62px]"
+                        }`}
+                      >
+                        <span>#</span>
+                        <span>球队</span>
+                        <span className="text-center">场</span>
+                        {teamStats.hasFouls && <span className="text-center">犯规</span>}
+                        <span className="whitespace-nowrap text-center font-semibold text-[var(--m-brand-text)]">
+                          黄(均/总)
+                        </span>
+                        <span className="whitespace-nowrap text-right font-semibold text-[var(--m-brand-text)]">
+                          红(均/总)↑
                         </span>
                       </div>
-                    ))}
+                      <div className="divide-y divide-[var(--m-border-subtle)]">
+                        {visibleTeams.map((t, idx) => {
+                          const belowThreshold = t.played > 0 && !t.qualified;
+                          const zeroCards = t.qualified && t.red === 0 && t.yellow === 0;
+                          return (
+                            <div
+                              key={t.team}
+                              className={`grid items-center gap-1 px-2.5 py-2 text-[11px] ${
+                                teamStats.hasFouls
+                                  ? "grid-cols-[18px_minmax(0,1fr)_20px_28px_54px_58px]"
+                                  : "grid-cols-[18px_minmax(0,1fr)_22px_58px_62px]"
+                              } ${belowThreshold || t.played === 0 ? "opacity-65" : ""}`}
+                            >
+                              <span
+                                className={`font-mono text-[11px] font-medium ${
+                                  t.qualified
+                                    ? "text-[var(--m-fg-muted)]"
+                                    : "text-[var(--m-fg-faint)]"
+                                }`}
+                              >
+                                {t.qualified ? idx + 1 : "-"}
+                              </span>
+                              <div className="flex min-w-0 items-center gap-1">
+                                <span className="truncate font-semibold text-[var(--m-fg)]">
+                                  {t.team}
+                                </span>
+                                {zeroCards && (
+                                  <span className="shrink-0 rounded bg-[var(--m-brand-soft)] px-1 py-0.5 text-[8.5px] font-medium text-[var(--m-brand-text)]">
+                                    零牌文明队
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-center font-mono text-[var(--m-fg-muted)]">
+                                {t.played}
+                              </span>
+                              {teamStats.hasFouls && (
+                                <span className="text-center font-mono text-[var(--m-fg-muted)]">
+                                  {t.played > 0 ? t.fouls : "-"}
+                                </span>
+                              )}
+                              <span
+                                className={`whitespace-nowrap text-center font-mono font-bold ${
+                                  zeroCards
+                                    ? "text-[var(--m-brand-text)]"
+                                    : t.yellow > 0
+                                    ? "text-[var(--m-amber-text)]"
+                                    : "text-[var(--m-fg-muted)]"
+                                }`}
+                              >
+                                {t.played > 0 ? (
+                                  <>
+                                    {t.yellowPerMatch.toFixed(1)}
+                                    <span className="text-[9.5px] font-normal opacity-65">
+                                      /{t.yellow}
+                                    </span>
+                                  </>
+                                ) : (
+                                  "-"
+                                )}
+                              </span>
+                              <span
+                                className={`whitespace-nowrap text-right font-mono font-bold ${
+                                  zeroCards
+                                    ? "text-[var(--m-brand-text)]"
+                                    : t.red > 0
+                                    ? "text-[var(--m-rose-text)]"
+                                    : "text-[var(--m-fg-muted)]"
+                                }`}
+                              >
+                                {t.played > 0 ? (
+                                  <>
+                                    {t.redPerMatch.toFixed(1)}
+                                    <span className="text-[9.5px] font-normal opacity-65">
+                                      /{t.red}
+                                    </span>
+                                  </>
+                                ) : (
+                                  "-"
+                                )}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+
+                  <div className="border-t border-[var(--m-border-subtle)] bg-[var(--m-canvas)] px-3 py-1.5 text-[10px] text-[var(--m-fg-faint)]">
+                    {teamSort === "attack" &&
+                      (teamStats.hasShots
+                        ? "按总进球降序排序 · 已隐藏未录角球等零值列"
+                        : "按总进球降序排序 · 未录入射门/角球，零值列已隐藏")}
+                    {teamSort === "defense" &&
+                      (teamStats.minQualifiedMatches >= 2
+                        ? `已赛 ≥ ${teamStats.minQualifiedMatches} 场入主榜，按场均失球升序（同均场次多优先）`
+                        : "按场均失球升序排序 · 辅助评选金手套奖")}
+                    {teamSort === "discipline" &&
+                      (teamStats.minQualifiedMatches >= 2
+                        ? `已赛 ≥ ${teamStats.minQualifiedMatches} 场入主榜，按场均红→黄升序（同均场次多优先）`
+                        : "按场均红→黄→犯规升序，辅助评选道德风尚奖")}
                   </div>
-                  {derivedStats.rankedMvps.length > 5 && (
+
+                  {sortedTeams.length > 6 && (
                     <button
                       type="button"
-                      onClick={() => setExpandMvps((v) => !v)}
+                      onClick={() => setExpandTeams((v) => !v)}
                       className="w-full border-t border-[var(--m-border-subtle)] bg-[var(--m-canvas)] py-2 text-center text-[11px] font-semibold text-[var(--m-brand-text)]"
                     >
-                      {expandMvps
-                        ? "收起"
-                        : `展开全部（${derivedStats.rankedMvps.length} 人）`}
+                      {expandTeams ? "收起" : `展开全部（${sortedTeams.length} 队）`}
                     </button>
                   )}
                 </>
               )}
             </div>
-
-            {/* 设项表彰与结项卡片 */}
-            <button
-              type="button"
-              data-hotspot="true"
-              onClick={() => setAwardsSheetOpen(true)}
-              className="flex w-full items-center justify-between rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] px-3.5 py-3 text-left active:bg-[var(--m-subtle)]"
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--m-brand-soft)] text-[var(--m-brand-text)]">
-                  <Award className="h-4 w-4" />
-                </div>
-                <div>
-                  <div className="text-[12.5px] font-semibold text-[var(--m-fg)]">
-                    表彰与奖项预览
-                  </div>
-                  <div className="mt-0.5 text-[10.5px] text-[var(--m-fg-muted)]">
-                    {isClosed
-                      ? "本设项已正式结项并颁发表彰"
-                      : allFinished
-                        ? "全部比赛已完赛，可发布本设项表彰"
-                        : `还差 ${realMatches.length - finishedMatches.length} 场完赛后可颁`}
-                  </div>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                    isClosed || allFinished
-                      ? "bg-[var(--m-brand-soft)] text-[var(--m-brand-text)]"
-                      : "bg-[var(--m-subtle)] text-[var(--m-fg-muted)]"
-                  }`}
-                >
-                  {isClosed ? "已颁" : allFinished ? "可颁" : "进行中"}
-                </span>
-                <ChevronRight className="h-4 w-4 text-[var(--m-fg-faint)]" />
-              </div>
-            </button>
           </div>
         )}
       </div>
@@ -1483,90 +1768,13 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
           </div>
         )}
       </MobileBottomSheet>
-
-      {/* 表彰与结项预览抽屉 */}
-      <MobileBottomSheet
-        open={awardsSheetOpen}
-        onClose={() => setAwardsSheetOpen(false)}
-        title="设项表彰预览"
-      >
-        <div className="space-y-3 text-[12px]">
-          <div className="rounded-xl border border-[var(--m-border)] bg-[var(--m-canvas)] p-3">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-[var(--m-fg)]">
-                {currentDiscipline.name}
-              </span>
-              <span className="font-mono text-[11px] text-[var(--m-brand-text)]">
-                {finishedMatches.length}/{realMatches.length} 完赛
-              </span>
-            </div>
-
-            <div className="mt-2.5 space-y-2 border-t border-[var(--m-border-subtle)] pt-2.5 text-[11.5px]">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-[var(--m-fg-muted)]">
-                  <Trophy className="h-3.5 w-3.5 text-[var(--m-amber-text)]" />
-                  最佳射手
-                </span>
-                <span className="font-semibold text-[var(--m-fg)]">
-                  {derivedStats.rankedScorers[0]
-                    ? `${derivedStats.rankedScorers[0].player} (${derivedStats.rankedScorers[0].team} · ${derivedStats.rankedScorers[0].goals}球)`
-                    : "待产生"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-[var(--m-fg-muted)]">
-                  <Sparkles className="h-3.5 w-3.5 text-[var(--m-brand-text)]" />
-                  MVP 领先
-                </span>
-                <span className="font-semibold text-[var(--m-fg)]">
-                  {derivedStats.rankedMvps[0]
-                    ? `${derivedStats.rankedMvps[0].player} (${derivedStats.rankedMvps[0].count}次)`
-                    : "待产生"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-[var(--m-fg-muted)]">
-                  <GitBranch className="h-3.5 w-3.5 text-[var(--m-sky-text)]" />
-                  赛制阶段
-                </span>
-                <span className="text-[var(--m-fg-muted)]">
-                  {currentDiscipline.stages}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {!isClosed && allFinished ? (
-            <button
-              type="button"
-              onClick={() => {
-                const res = closeDisciplineAwards(currentDiscipline.id);
-                if (res.ok) {
-                  toast.success(`已为「${currentDiscipline.name}」正式结项并颁发表彰`);
-                  setAwardsSheetOpen(false);
-                }
-              }}
-              className="w-full rounded-xl bg-[var(--m-brand)] py-2.5 text-[12.5px] font-semibold text-[var(--m-brand-fg)]"
-            >
-              确认结项并发布表彰
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setAwardsSheetOpen(false)}
-              className="w-full rounded-xl bg-[var(--m-subtle)] py-2.5 text-[12.5px] font-semibold text-[var(--m-fg)]"
-            >
-              关闭
-            </button>
-          )}
-        </div>
-      </MobileBottomSheet>
     </PhoneViewport>
   );
 }
 
 /** 复用对阵树图与轮次视图（供 DataFoundationScreen 与 F-02D 对阵图二级页共用） */
 function KnockoutBracketBrowser({
+  disciplineName,
   knockoutStages,
   activeKnockoutStage,
   bracketStageId,
@@ -1576,7 +1784,9 @@ function KnockoutBracketBrowser({
   drawnStages,
   activeKnockoutMatches,
   onSelectMatch,
+  hideStagePills = false,
 }: {
+  disciplineName?: string;
   knockoutStages: (typeof stages)[number][];
   activeKnockoutStage: (typeof stages)[number] | undefined;
   bracketStageId: string;
@@ -1586,6 +1796,7 @@ function KnockoutBracketBrowser({
   drawnStages: Set<string>;
   activeKnockoutMatches: MatchItem[];
   onSelectMatch: (m: MatchItem) => void;
+  hideStagePills?: boolean;
 }) {
   if (knockoutStages.length === 0) {
     return (
@@ -1597,36 +1808,42 @@ function KnockoutBracketBrowser({
   return (
     <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
-          {knockoutStages.map((ks) => {
-            const active = ks.id === (activeKnockoutStage?.id ?? bracketStageId);
-            const stageTag =
-              ks.status === "待生成"
-                ? "待生成"
-                : ks.status === "待抽签" && !drawnStages.has(ks.id)
-                  ? "待抽签"
-                  : null;
-            return (
-              <button
-                key={ks.id}
-                type="button"
-                onClick={() => setBracketStageId(ks.id)}
-                className={`flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
-                  active
-                    ? "border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] text-[var(--m-brand-text)]"
-                    : "border-[var(--m-border)] bg-[var(--m-surface)] text-[var(--m-fg-muted)]"
-                }`}
-              >
-                <span>{ks.name}</span>
-                {stageTag && (
-                  <span className="rounded bg-[var(--m-amber-soft)] px-1 text-[9px] text-[var(--m-amber-text)]">
-                    {stageTag}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+        {hideStagePills ? (
+          <div className="text-[12px] font-semibold text-[var(--m-fg)]">
+            {activeKnockoutStage?.name ?? "淘汰赛"}对阵图
+          </div>
+        ) : (
+          <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
+            {knockoutStages.map((ks) => {
+              const active = ks.id === (activeKnockoutStage?.id ?? bracketStageId);
+              const stageTag =
+                ks.status === "待生成"
+                  ? "待生成"
+                  : ks.status === "待抽签" && !drawnStages.has(ks.id)
+                    ? "待抽签"
+                    : null;
+              return (
+                <button
+                  key={ks.id}
+                  type="button"
+                  onClick={() => setBracketStageId(ks.id)}
+                  className={`flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                    active
+                      ? "border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] text-[var(--m-brand-text)]"
+                      : "border-[var(--m-border)] bg-[var(--m-surface)] text-[var(--m-fg-muted)]"
+                  }`}
+                >
+                  <span>{ks.name}</span>
+                  {stageTag && (
+                    <span className="rounded bg-[var(--m-amber-soft)] px-1 text-[9px] text-[var(--m-amber-text)]">
+                      {stageTag}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div className="flex shrink-0 rounded-lg border border-[var(--m-border)] bg-[var(--m-surface)] p-0.5 text-[10.5px]">
           <button
@@ -1658,6 +1875,51 @@ function KnockoutBracketBrowser({
         <MobileBracketTree matches={activeKnockoutMatches} onSelectMatch={onSelectMatch} />
       ) : (
         <div className="space-y-2">
+          {(() => {
+            const listPodium = computeKnockoutPodiumSlots(activeKnockoutMatches);
+            if (listPodium.length === 0) return null;
+            return (
+              <div className="rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] p-2.5">
+                <div className="mb-2 flex items-center justify-between text-[11px] font-semibold text-[var(--m-fg)]">
+                  <span className="inline-flex items-center gap-1">
+                    <Trophy className="h-3.5 w-3.5 text-[var(--m-amber-text)]" />
+                    最终名次落位
+                  </span>
+                  <span className="text-[10px] font-normal text-[var(--m-fg-muted)]">
+                    {listPodium.every((s) => s.settled) ? "已全部决出" : "待决赛 / 季军赛决出"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {listPodium.map((slot) => (
+                    <div
+                      key={slot.key}
+                      className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                        slot.settled
+                          ? slot.key === "champion"
+                            ? "border-[var(--m-amber-border)] bg-[var(--m-amber-soft)]"
+                            : "border-[var(--m-border)] bg-[var(--m-canvas)]"
+                          : "border-dashed border-[var(--m-border)] bg-[var(--m-canvas)] opacity-80"
+                      }`}
+                    >
+                      <div className="text-[9.5px] font-medium text-[var(--m-fg-muted)]">
+                        {slot.rankLabel}
+                      </div>
+                      <div className="mt-0.5 truncate font-bold text-[var(--m-fg)]">
+                        {slot.settled ? (
+                          slot.teams.join(" / ")
+                        ) : (
+                          <span className="font-normal text-[var(--m-fg-faint)]">
+                            {slot.placeholder}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
           {activeKnockoutMatches.map((m) => {
             const rec = getMatchExecution(m.id);
             const finished = rec.state === "FINISHED";
@@ -1669,46 +1931,71 @@ function KnockoutBracketBrowser({
                 type="button"
                 disabled={lockedBye}
                 onClick={() => onSelectMatch(m)}
-                className={`flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] px-3 py-2.5 text-left ${
+                className={`flex w-full flex-col gap-1.5 rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] px-3 py-2.5 text-left ${
                   lockedBye ? "opacity-70" : "active:bg-[var(--m-subtle)]"
                 }`}
               >
-                <div className="min-w-0">
-                  <div className="text-[10.5px] font-medium text-[var(--m-brand-text)]">
-                    {m.round} · #{m.code}
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-1.5 truncate text-[13px] font-semibold text-[var(--m-fg)]">
-                    <span className="truncate">{m.home}</span>
-                    <TeamSideBadge side="home" matchId={m.id} size="xs" />
-                    <span className="font-normal text-[var(--m-fg-muted)]">vs</span>
-                    <TeamSideBadge side="away" matchId={m.id} size="xs" />
-                    <span className="truncate">{m.away}</span>
-                  </div>
+                <div className="w-full truncate text-[10.5px] font-semibold text-[var(--m-brand-text)]">
+                  {[
+                    disciplineName,
+                    m.stage,
+                    m.round && m.round !== m.stage ? m.round : "",
+                    `场${m.code}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {lockedBye ? (
-                    <span className="rounded-full bg-[var(--m-subtle)] px-2 py-0.5 text-[10px] text-[var(--m-fg-muted)]">
-                      轮空晋级
-                    </span>
-                  ) : finished ? (
-                    <span className="rounded-full bg-[var(--m-brand-soft)] px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--m-brand-text)]">
-                      {rec.homeScore}:{rec.awayScore}
-                      {rec.penaltyHome !== undefined
-                        ? ` (点${rec.penaltyHome}:${rec.penaltyAway})`
-                        : ""}
-                    </span>
-                  ) : (
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                        executable
-                          ? "bg-[var(--m-amber-soft)] text-[var(--m-amber-text)]"
-                          : "bg-[var(--m-subtle)] text-[var(--m-fg-muted)]"
-                      }`}
-                    >
-                      {executable ? "未开赛" : "待落位"}
-                    </span>
-                  )}
-                  {!lockedBye && <ChevronRight className="h-4 w-4 text-[var(--m-fg-faint)]" />}
+
+                <div className="flex w-full items-center justify-between gap-2.5">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex min-w-0 items-center gap-1.5 text-[13.5px] font-semibold text-[var(--m-fg)]">
+                      <span className="truncate">{m.home}</span>
+                      <TeamSideBadge side="home" matchId={m.id} size="xs" />
+                      <span className="shrink-0 font-mono text-[12.5px] text-[var(--m-brand-text)]">
+                        {finished
+                          ? `${rec.homeScore ?? 0} : ${rec.awayScore ?? 0}${
+                              rec.penaltyHome !== undefined
+                                ? ` (点${rec.penaltyHome}:${rec.penaltyAway})`
+                                : ""
+                            }`
+                          : "vs"}
+                      </span>
+                      <TeamSideBadge side="away" matchId={m.id} size="xs" />
+                      <span className="truncate">{m.away}</span>
+                    </div>
+                    <div className="truncate text-[10.5px] text-[var(--m-fg-muted)]">
+                      {lockedBye
+                        ? "首轮轮空自动晋级"
+                        : m.date
+                          ? `${m.date} ${m.time ?? ""} · ${m.venue ?? ""}`
+                          : "时间待排"}
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {lockedBye ? (
+                      <span className="rounded-full bg-[var(--m-subtle)] px-2 py-0.5 text-[10px] text-[var(--m-fg-muted)]">
+                        轮空晋级
+                      </span>
+                    ) : finished ? (
+                      <span className="inline-flex min-w-[44px] items-center justify-center rounded-full bg-[var(--m-brand-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--m-brand-text)]">
+                        查看
+                      </span>
+                    ) : (
+                      <span
+                        className={`inline-flex min-w-[44px] items-center justify-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                          executable
+                            ? "bg-[var(--m-amber-soft)] text-[var(--m-amber-text)]"
+                            : "bg-[var(--m-subtle)] text-[var(--m-fg-muted)]"
+                        }`}
+                      >
+                        {executable ? "录入" : "待落位"}
+                      </span>
+                    )}
+                    {!lockedBye && (
+                      <ChevronRight className="h-[18px] w-[18px] text-[var(--m-fg-faint)]" />
+                    )}
+                  </div>
                 </div>
               </button>
             );
@@ -1785,6 +2072,7 @@ export function MatchBracketMobileScreen({ ctx }: { ctx: MobileScreenContext }) 
         </div>
 
         <KnockoutBracketBrowser
+          disciplineName={discipline.name}
           knockoutStages={knockoutStages}
           activeKnockoutStage={activeKnockoutStage}
           bracketStageId={bracketStageId}

@@ -121,31 +121,38 @@ function PendingScheduleScreen({ ctx }: { ctx: MobileScreenContext }) {
                 }}
                 className="flex w-full flex-col gap-1.5 rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] px-3 py-2.5 text-left transition-colors active:bg-[var(--m-subtle)]"
               >
-                <div className="flex w-full items-center justify-between gap-2 text-[10.5px]">
-                  <span className="truncate font-semibold text-[var(--m-brand-text)]">
-                    {disciplineId === "all"
-                      ? `${disciplineFullNameMap[m.disciplineId]} · #${m.code}`
-                      : `${m.stage} · ${m.round} #${m.code}`}
-                  </span>
-                  <span className="shrink-0 text-[var(--m-fg-muted)]">时间待排</span>
+                <div className="w-full truncate text-[10.5px] font-semibold text-[var(--m-brand-text)]">
+                  {[
+                    disciplineFullNameMap[m.disciplineId],
+                    m.stage,
+                    m.round && m.round !== m.stage ? m.round : "",
+                    `场${m.code}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </div>
 
-                <div className="flex w-full items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5 text-[13.5px] font-semibold text-[var(--m-fg)]">
-                    <span className="truncate">{m.home}</span>
-                    <TeamSideBadge side="home" matchId={m.id} size="xs" />
-                    <span className="shrink-0 font-mono text-[12.5px] text-[var(--m-brand-text)]">
-                      vs
-                    </span>
-                    <TeamSideBadge side="away" matchId={m.id} size="xs" />
-                    <span className="truncate">{m.away}</span>
+                <div className="flex w-full items-center justify-between gap-2.5">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex min-w-0 items-center gap-1.5 text-[13.5px] font-semibold text-[var(--m-fg)]">
+                      <span className="truncate">{m.home}</span>
+                      <TeamSideBadge side="home" matchId={m.id} size="xs" />
+                      <span className="shrink-0 font-mono text-[12.5px] text-[var(--m-brand-text)]">
+                        vs
+                      </span>
+                      <TeamSideBadge side="away" matchId={m.id} size="xs" />
+                      <span className="truncate">{m.away}</span>
+                    </div>
+                    <div className="truncate text-[10.5px] text-[var(--m-fg-muted)]">
+                      时间场地待排期
+                    </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-1">
-                    <span className="rounded-full bg-[var(--m-sky-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--m-sky-text)]">
-                      待排期
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="inline-flex min-w-[44px] items-center justify-center rounded-full bg-[var(--m-sky-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--m-sky-text)]">
+                      排期
                     </span>
-                    <ChevronRight className="h-4 w-4 text-[var(--m-fg-faint)]" />
+                    <ChevronRight className="h-[18px] w-[18px] text-[var(--m-fg-faint)]" />
                   </div>
                 </div>
               </button>

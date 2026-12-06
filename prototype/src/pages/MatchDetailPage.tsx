@@ -82,9 +82,9 @@ import { cn } from "@/lib/utils";
 
 const EVENT_TYPE_OPTIONS: { value: MatchEventType; label: string }[] = [
   { value: "goal", label: "进球" },
-  { value: "shot_miss", label: "射门未进" },
-  { value: "free_kick_goal", label: "任意球直接破门" },
   { value: "penalty_goal", label: "点球进" },
+  { value: "free_kick_goal", label: "任意球进" },
+  { value: "shot_miss", label: "射门未进" },
   { value: "penalty_miss", label: "点球未进" },
   { value: "own_goal", label: "乌龙球（对方+1）" },
   { value: "corner", label: "角球" },
@@ -539,7 +539,7 @@ export function MatchDetailPage() {
     }
     return (
       <div className="text-[10.5px] text-muted-foreground">
-        选填 · 国际惯例累计时间（只填分则秒默认 00，分 0–150 · 秒 00–59，不卡伤停补时）
+        选填 · 填写对应场节内的本节时间（只填分则秒默认 00，分 0–150 · 秒 00–59，兼容伤停补时）
       </div>
     );
   };
@@ -644,19 +644,30 @@ export function MatchDetailPage() {
     toast.success("已更新该条事件");
   };
 
-  const parsedHome = Math.max(0, Number(homeScore) || 0);
-  const parsedAway = Math.max(0, Number(awayScore) || 0);
+  const isValidHomeScore = /^\d+$/.test(homeScore.trim());
+  const isValidAwayScore = /^\d+$/.test(awayScore.trim());
+  const hasValidManualScore =
+    resultType !== "normal" || scoreMode === "auto" || (isValidHomeScore && isValidAwayScore);
+
+  const parsedHome = isValidHomeScore ? Math.max(0, Number(homeScore.trim())) : 0;
+  const parsedAway = isValidAwayScore ? Math.max(0, Number(awayScore.trim())) : 0;
   const hasGoalMismatch =
     resultType === "normal" &&
     scoreMode === "manual" &&
+    hasValidManualScore &&
     (eventDerivedScores.home !== parsedHome || eventDerivedScores.away !== parsedAway) &&
     (events.some((e) => isPersonalGoalEvent(e) || e.type === "own_goal") ||
       exec.state === "FINISHED");
 
   const needsKnockoutTieBreaker =
-    resultType === "normal" && isKnockout && parsedHome === parsedAway;
+    resultType === "normal" && isKnockout && hasValidManualScore && parsedHome === parsedAway;
 
   const submitForm = () => {
+    if (resultType === "normal" && !hasValidManualScore) {
+      toast.warning("无有效比分不允许保存，请填写完整比分（0:0 属于有效比分）");
+      return;
+    }
+
     if (exec.state === "FINISHED" && !reason.trim()) {
       toast.warning("已完赛场次更正成绩请填写更正原因以留痕");
       return;
@@ -810,7 +821,7 @@ export function MatchDetailPage() {
       return;
     }
     setPcSwapPeriod(periodOptions[1] ?? periodOptions[0] ?? "下半场");
-    setPcSwapMinute(String(periodMinutes));
+    setPcSwapMinute("00");
     setPcSwapSecond("00");
     setPcSwapState({ side, outPlayer });
   };
@@ -1345,11 +1356,15 @@ export function MatchDetailPage() {
                     </div>
                   ) : (
                     <Input
-                      type="number"
-                      min={0}
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="?"
                       value={homeScore}
-                      onChange={(e) => setHomeScore(e.target.value)}
-                      className="h-14 w-24 text-center font-mono text-[26px] font-bold"
+                      onChange={(e) => setHomeScore(e.target.value.replace(/\D/g, "").slice(0, 3))}
+                      className={cn(
+                        "h-14 w-24 text-center font-mono text-[26px] font-bold",
+                        !isValidHomeScore && "border-destructive ring-1 ring-destructive/40"
+                      )}
                     />
                   )}
                 </div>
@@ -1368,11 +1383,15 @@ export function MatchDetailPage() {
                     </div>
                   ) : (
                     <Input
-                      type="number"
-                      min={0}
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="?"
                       value={awayScore}
-                      onChange={(e) => setAwayScore(e.target.value)}
-                      className="h-14 w-24 text-center font-mono text-[26px] font-bold"
+                      onChange={(e) => setAwayScore(e.target.value.replace(/\D/g, "").slice(0, 3))}
+                      className={cn(
+                        "h-14 w-24 text-center font-mono text-[26px] font-bold",
+                        !isValidAwayScore && "border-destructive ring-1 ring-destructive/40"
+                      )}
                     />
                   )}
 
@@ -1451,6 +1470,12 @@ export function MatchDetailPage() {
               </div>
             )}
           </div>
+
+          {resultType === "normal" && !hasValidManualScore && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-center text-[12px] font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+              当前主队或客队比分为空：无有效比分不允许保存（0:0 属于有效比分）
+            </div>
+          )}
 
           {homeJersey === awayJersey && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-[12px] text-amber-800">
@@ -2282,7 +2307,7 @@ export function MatchDetailPage() {
                   ))}
                 </div>
                 <div className="flex items-center gap-1 text-[11.5px]">
-                  <span className="text-muted-foreground">时间：</span>
+                  <span className="text-muted-foreground">本节时间：</span>
                   <Input
                     type="text"
                     inputMode="numeric"
@@ -2328,9 +2353,9 @@ export function MatchDetailPage() {
                 {(
                   [
                     { type: "goal", label: "进球" },
-                    { type: "shot_miss", label: "射门未进" },
-                    { type: "free_kick_goal", label: "任意球直接破门" },
                     { type: "penalty_goal", label: "点球进" },
+                    { type: "free_kick_goal", label: "任意球进" },
+                    { type: "shot_miss", label: "射门未进" },
                     { type: "penalty_miss", label: "点球未进" },
                     { type: "own_goal", label: "乌龙球" },
                   ] as const

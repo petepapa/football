@@ -162,13 +162,22 @@ V1 只解决一件事：**让学校用平台完整办完一届设项，并拿到
 
 | 适用范围 | 规则项 | 结构化参数（开发落库字段） | 默认值与说明 |
 |---|---|---|---|
-| **通用规则**（所有赛制生效） | 单场时长 | `matchDuration: { periods, periodMinutes, breakMinutes }` | 2 节 × 12/15/20 分钟，中场休息 5 分钟 |
+| **通用规则**（所有赛制生效） | 单场时长 | `matchDuration: { periods, periodMinutes, breakMinutes }` | 默认 2 节 × 12/15/20 分钟，中场休息 5 分钟；常规节数支持 `1–4` 节，加时支持 `1–2` 节（小节命名与结构化编码见下方说明） |
 | **通用规则** | 最低开赛人数 | `minStartPlayers: number` | 按人制默认：5→3、7→5、8→5、11→7，可微调 |
 | **通用规则** | 弃权判罚 | `forfeitRule: { loserScore, winnerScore, keepLargerActual }` | `0 : 3`，勾选「实际分差更大时以实际为准」 |
-| **通用规则** | 停赛规则 | `suspensionRule: { yellowCardThreshold, yellowBanMatches, redBanMatches, resetYellowAcrossStage }` | 累计 3 黄停 1 场、红牌停 1 场、跨阶段清零累计黄牌（默认开启） |
+| **通用规则** | 停赛规则 | `suspensionRule: { yellowCardThreshold, yellowBanMatches, redBanMatches, resetYellowAcrossStage }` | 默认累计 `2` 黄停 1 场（短赛制杯赛惯例，可微调）、红牌停 1 场、跨阶段清零累计黄牌（默认开启）；**单场两黄变一红遵循 IFAB 基本规则直接罚下（不另设开关），按 1 张红牌触发停赛，该两张黄牌不再计入跨场累计黄牌** |
 | **循环与小组循环规则**（循环赛 / 分组循环生效） | 积分规则 | `pointsRule: { win, draw, loss }` | 胜 3 · 平 1 · 负 0 |
 | **循环与小组循环规则** | 同分排序优先级 | `tieBreakers: Array<"head_to_head" \| "goal_diff" \| "goals_for" \| "fair_play" \| "draw">` | 默认顺序：相互战绩 → 净胜球 → 总进球 → 红黄牌 → 抽签，支持调序；分组循环跨组比较同名次球队时自动跳过 `head_to_head` |
 | **淘汰赛规则**（淘汰赛生效） | 平局决胜与点球 | `knockoutTieRule: { mode: "penalties" \| "extra_time_then_penalties", extraPeriods, extraPeriodMinutes, penaltyRounds }` | 默认直接点球决胜；五人制默认 3 罚、其余 5 罚；选加时赛时配加时节数与每节分钟，记录单据此自动渲染加时与点球区 |
+
+> **开发实现说明：`matchDuration.periods` 节次结构化编码与多端统一映射**
+> - **底层存储**：数据库、事件接口与 OCR 回传不依赖中文名称作为逻辑键，统一使用结构化编码 **`periodPhase`（`REGULAR` / `EXTRA`）+ `periodIndex`（从 1 起整数）**（简码 `R1..R4 / E1..E2`）。
+> - **统一计时与排序公式**：常规第 `k` 节累计起点 = `(k - 1) × periodMinutes`；加时第 `m` 节累计起点 = `regularPeriods × periodMinutes + (m - 1) × extraPeriodMinutes`。时间轴排序、本节归零、中场切节换人与出场时长切片全部复用同一套公式，无需针对中文节名写分支判断。
+> - **多端显示映射（单一纯函数驱动 PC / 移动 / 展示站 / PDF / OCR）**：
+>   - 常规 `1` 节：`全场`（纸质单单格 `全`，编码 `R1`）；
+>   - 常规 `2` 节：`上半场 / 下半场`（纸质单 `上 / 下`，编码 `R1 / R2`）；
+>   - 常规 `3–4` 节：`第1节 / 第2节 / 第3节 / 第4节`（纸质单 `1 / 2 / 3 / 4`，编码 `R1..R4`）；
+>   - 加时 `1` 节：`加时赛`（纸质单 `加`，编码 `E1`）；加时 `2` 节：`加时上半场 / 加时下半场`（纸质单 `加1 / 加2`，编码 `E1 / E2`）。
 
 > **开发实现说明：`forfeitRule.keepLargerActual`（实际分差更大时以实际比分为准）**
 > - **业务背景**：足球比赛的弃权判负不仅发生在赛前未到场（0:0），也发生在**比赛中途罢赛、红牌罚下导致人数低于 `minStartPlayers` 终止比赛、或赛后查出违规出场被判负**。
