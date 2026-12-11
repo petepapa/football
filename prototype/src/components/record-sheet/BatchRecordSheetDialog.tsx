@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { competition, type MatchItem } from "@/lib/data";
 import {
+  formatMatchDisplayName,
   getJerseyColor,
   getMatchExecution,
   getRosterForEntry,
@@ -167,12 +168,10 @@ export function BatchRecordSheetDialog({ open, onOpenChange, matches, defaultDat
                   onCheckedChange={() => executable && toggle(m.id)}
                 />
                 <span className="w-[46px] font-mono text-[11.5px] text-muted-foreground">{m.time}</span>
-                <span className="w-[44px] font-medium">场{m.code}</span>
                 <span className="min-w-0 flex-1 truncate">
                   {m.home} <span className="text-muted-foreground">vs</span> {m.away}
                   <span className="ml-2 text-[11px] text-muted-foreground">
-                    {m.stage}
-                    {m.round && m.round !== m.stage ? ` · ${m.round}` : ""} · {m.venue}
+                    {formatMatchDisplayName(m)} · {m.venue}
                   </span>
                 </span>
                 {!executable ? (

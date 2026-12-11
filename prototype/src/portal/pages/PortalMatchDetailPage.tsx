@@ -20,6 +20,7 @@ import {
   eventTotalSeconds,
   formatDurationMMSS,
   formatEventTime,
+  formatMatchDisplayName,
   formatMatchEventLabel,
   getExpectedStartersCount,
   getJerseyColor,
@@ -188,8 +189,7 @@ export function PortalMatchDetailPage() {
           返回赛程赛果
         </button>
         <div className="text-[12px] font-semibold text-[#64748B]">
-          {discipline?.name} · {match.stage}
-          {match.group ? ` · ${match.group}` : ""} · {match.round} · 场{match.code}
+          {formatMatchDisplayName(match, { disciplineName: discipline?.name })}
         </div>
       </div>
 

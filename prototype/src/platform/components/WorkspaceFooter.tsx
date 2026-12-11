@@ -20,6 +20,7 @@ export interface WorkspaceFooterProps {
   dataHint: string;
   versionText: string;
   fullWidth?: boolean;
+  extraSlot?: React.ReactNode;
 }
 
 export function WorkspaceFooter({
@@ -28,6 +29,7 @@ export function WorkspaceFooter({
   dataHint,
   versionText,
   fullWidth = false,
+  extraSlot,
 }: WorkspaceFooterProps) {
   const { pathname } = useLocation();
 
@@ -94,6 +96,8 @@ export function WorkspaceFooter({
           </div>
         </div>
       </div>
+
+      {extraSlot}
 
       <div className="border-t">
         <div className="mx-auto flex w-full max-w-[1280px] items-center justify-between px-8 py-4 text-[10.5px] text-muted-foreground/70">

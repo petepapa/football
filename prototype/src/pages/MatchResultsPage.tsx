@@ -29,21 +29,23 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { type MatchItem } from "@/lib/data";
 import {
+  formatMatchDisplayName,
   getJerseyColor,
   getMatchExecution,
   getMergedMatches,
   getRosterForEntry,
   isMatchExecutable,
+  isMatchToFinish,
   usePrototypeState,
 } from "@/lib/prototypeStore";
 import { getWeekdayLabel } from "@/lib/scheduleEngine";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
-type StatusTab = "byDay" | "pending" | "finished";
+type StatusTab = "byDay" | "pending" | "toFinish" | "finished";
 
 function normalizeTab(raw: string | null): StatusTab {
-  if (raw === "pending" || raw === "finished") return raw;
+  if (raw === "pending" || raw === "toFinish" || raw === "finished") return raw;
   return "byDay";
 }
 
@@ -77,12 +79,25 @@ export function MatchResultsPage() {
       ? allRealMatches
       : allRealMatches.filter((m) => m.disciplineId === disciplineFilter);
 
-  // 严格 2 态统计（按日场次全部 = 待录入 + 已完赛；弃权归入已完赛；未落位占位归入待录入）
-  const pendingMatches = scopedMatches.filter((m) => getMatchExecution(m.id).state !== "FINISHED");
+  // 三态统计：待录入（未开赛/无数据） + 待完赛（录入中/草稿） + 已完赛（弃权归入已完赛）
   const finishedMatches = scopedMatches.filter((m) => getMatchExecution(m.id).state === "FINISHED");
+  const toFinishMatches = scopedMatches.filter((m) => {
+    const r = getMatchExecution(m.id);
+    return r.state !== "FINISHED" && isMatchToFinish(r);
+  });
+  const pendingMatches = scopedMatches.filter((m) => {
+    const r = getMatchExecution(m.id);
+    return r.state !== "FINISHED" && !isMatchToFinish(r);
+  });
 
   const baseMatches =
-    tab === "byDay" ? scopedMatches : tab === "pending" ? pendingMatches : finishedMatches;
+    tab === "byDay"
+      ? scopedMatches
+      : tab === "pending"
+        ? pendingMatches
+        : tab === "toFinish"
+          ? toFinishMatches
+          : finishedMatches;
 
   const dateOptions = React.useMemo(() => {
     const dates = new Set(scopedMatches.map((m) => m.date).filter(Boolean) as string[]);
@@ -136,23 +151,17 @@ export function MatchResultsPage() {
   const renderExecutableRow = (m: MatchItem) => {
     const rec = getMatchExecution(m.id);
     const finished = rec.state === "FINISHED";
+    const toFinish = !finished && isMatchToFinish(rec);
     return (
       <TableRow
         key={m.id}
         className="cursor-pointer hover:bg-muted/40"
         onClick={() => navigate(`/football/matches/${m.id}`)}
       >
-        <TableCell className="w-[260px]">
-          <div className="flex items-center gap-1.5 text-[12.5px] font-medium">
-            <span>
-              {disciplineNameOf(m.disciplineId)} · {m.stage} · 场{m.code}
-            </span>
+        <TableCell className="min-w-[290px]">
+          <div className="text-[12.5px] font-medium text-foreground">
+            {formatMatchDisplayName(m, { disciplineName: disciplineNameOf(m.disciplineId) })}
           </div>
-          {m.group || (m.round && m.round !== m.stage) ? (
-            <div className="mt-0.5 text-[11px] text-muted-foreground">
-              {[m.group, m.round && m.round !== m.stage ? m.round : null].filter(Boolean).join(" · ")}
-            </div>
-          ) : null}
         </TableCell>
         <TableCell>
           <div className="flex items-center gap-1.5 text-[13px]">
@@ -181,9 +190,13 @@ export function MatchResultsPage() {
               <Badge variant="success" className="text-[10.5px]">
                 已完赛
               </Badge>
+            ) : toFinish ? (
+              <Badge variant="warning" className="text-[10.5px]">
+                待完赛
+              </Badge>
             ) : (
               <Badge variant="muted" className="text-[10.5px]">
-                未开始
+                待录入
               </Badge>
             )}
             {finished && rec.resultType === "forfeit" && (
@@ -205,11 +218,18 @@ export function MatchResultsPage() {
                 </span>
               )}
             </div>
+          ) : toFinish ? (
+            <div>
+              <span className="text-amber-600 dark:text-amber-400">
+                {rec.homeScore ?? 0} : {rec.awayScore ?? 0}
+              </span>
+              <span className="block text-[10px] font-normal text-muted-foreground">录入中</span>
+            </div>
           ) : (
             <span className="font-normal text-muted-foreground">—</span>
           )}
         </TableCell>
-        <TableCell className="w-[136px] text-right" onClick={(e) => e.stopPropagation()}>
+        <TableCell className="w-[144px] text-right" onClick={(e) => e.stopPropagation()}>
           <div className="inline-flex items-center justify-end gap-1">
             <Button
               size="sm"
@@ -223,18 +243,30 @@ export function MatchResultsPage() {
             <Button
               size="sm"
               variant={finished ? "outline" : "default"}
+              title={
+                finished
+                  ? "查看或更正本场赛果"
+                  : toFinish
+                    ? "继续录入并确认完赛"
+                    : "录入本场比赛数据"
+              }
               className="h-8 gap-1 px-2.5 text-[11.5px]"
               onClick={() => navigate(`/football/matches/${m.id}`)}
             >
               {finished ? (
                 <>
                   <Eye className="h-3.5 w-3.5" />
-                  查看/更正
+                  编辑比赛
+                </>
+              ) : toFinish ? (
+                <>
+                  <ClipboardEdit className="h-3.5 w-3.5" />
+                  继续录入
                 </>
               ) : (
                 <>
                   <ClipboardEdit className="h-3.5 w-3.5" />
-                  录成绩
+                  录入比赛
                 </>
               )}
             </Button>
@@ -286,6 +318,7 @@ export function MatchResultsPage() {
               <TabsList>
                 <TabsTrigger value="byDay">按日场次 ({scopedMatches.length})</TabsTrigger>
                 <TabsTrigger value="pending">待录入 ({pendingMatches.length})</TabsTrigger>
+                <TabsTrigger value="toFinish">待完赛 ({toFinishMatches.length})</TabsTrigger>
                 <TabsTrigger value="finished">已完赛 ({finishedMatches.length})</TabsTrigger>
               </TabsList>
             </Tabs>
@@ -355,6 +388,10 @@ export function MatchResultsPage() {
                 <strong className="text-foreground">{pendingMatches.filter(isMatchExecutable).length}</strong> 场 · 待上游落位{" "}
                 <strong className="text-foreground">{placeholderCountInTab}</strong> 场）
               </div>
+            ) : tab === "toFinish" ? (
+              <div className="text-[12px] text-muted-foreground">
+                共 <strong className="text-foreground">{toFinishMatches.length}</strong> 场已录入实时数据，等待确认完赛（点击「继续录入」核对并提交）
+              </div>
             ) : (
               <div className="text-[12px] text-muted-foreground">
                 共 <strong className="text-foreground">{finishedMatches.length}</strong> 场已完赛（含弃权判负{" "}
@@ -402,12 +439,12 @@ export function MatchResultsPage() {
                   <Table>
                     <TableHeader className="bg-muted/40">
                       <TableRow>
-                        <TableHead className="w-[260px]">比赛名称与场次</TableHead>
+                        <TableHead className="min-w-[290px]">比赛名称与场次</TableHead>
                         <TableHead>对阵双方</TableHead>
                         <TableHead className="w-[185px]">时间与场地</TableHead>
                         <TableHead className="w-[116px]">状态</TableHead>
                         <TableHead className="w-[88px]">比分</TableHead>
-                        <TableHead className="w-[136px] text-right">操作</TableHead>
+                        <TableHead className="w-[144px] text-right">操作</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>{executableList.map(renderExecutableRow)}</TableBody>
@@ -431,17 +468,10 @@ export function MatchResultsPage() {
                       <TableBody>
                         {placeholderList.map((m) => (
                           <TableRow key={m.id} className="hover:bg-muted/30">
-                            <TableCell className="w-[260px] text-[12.5px] font-medium text-muted-foreground">
-                              <div>
-                                {disciplineNameOf(m.disciplineId)} · {m.stage} · 场{m.code}
-                              </div>
-                              {m.group || (m.round && m.round !== m.stage) ? (
-                                <div className="mt-0.5 text-[11px] font-normal">
-                                  {[m.group, m.round && m.round !== m.stage ? m.round : null]
-                                    .filter(Boolean)
-                                    .join(" · ")}
-                                </div>
-                              ) : null}
+                            <TableCell className="min-w-[290px] text-[12.5px] font-medium text-muted-foreground">
+                              {formatMatchDisplayName(m, {
+                                disciplineName: disciplineNameOf(m.disciplineId),
+                              })}
                             </TableCell>
                             <TableCell>
                               <div className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
@@ -466,7 +496,7 @@ export function MatchResultsPage() {
                               </div>
                             </TableCell>
                             <TableCell className="w-[88px] font-mono text-muted-foreground">—</TableCell>
-                            <TableCell className="w-[136px] text-right">
+                            <TableCell className="w-[144px] text-right">
                               <Button
                                 size="sm"
                                 variant="outline"

@@ -1,10 +1,16 @@
+import * as React from "react";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  ArrowUpRight,
   CheckCircle2,
+  ChevronDown,
+  CircleHelp,
   Clock,
+  Copy,
   Database,
   Layers,
   MousePointerClick,
@@ -15,6 +21,11 @@ import {
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  getQaForMobileScreen,
+  QA_STATUS_META,
+} from "@/lib/footballQaData";
+import { copyQaLink } from "@/components/football/PageQaDrawer";
 import {
   PLATFORM_META,
   type MobileFlowDef,
@@ -68,6 +79,12 @@ export function SpecPanel({
   const platformMeta = PLATFORM_META[screen.platform];
   const { spec } = screen;
   const activeStateObj = screen.states?.find((s) => s.id === activeState);
+  const screenQaItems = React.useMemo(() => getQaForMobileScreen(screen.code), [screen.code]);
+  const [expandedQaId, setExpandedQaId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setExpandedQaId(null);
+  }, [screen.code]);
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -271,6 +288,103 @@ export function SpecPanel({
           )}
         </div>
       </div>
+
+      {/* 5. 本屏关联研发 Q&A（仅足球移动端匹配时展示） */}
+      {screenQaItems.length > 0 && (
+        <div className="rounded-xl border bg-card p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-foreground">
+              <CircleHelp className="h-4 w-4 text-primary" />
+              本屏关联研发 Q&amp;A（{screenQaItems.length} 条）
+            </div>
+            <Link
+              to="/football/qa"
+              className="inline-flex items-center gap-1 text-[11.5px] font-medium text-primary hover:underline"
+            >
+              全部规则速查
+              <ArrowUpRight className="h-3 w-3" />
+            </Link>
+          </div>
+
+          <div className="mt-3 grid gap-2">
+            {screenQaItems.map((qa) => {
+              const expanded = expandedQaId === qa.id;
+              const statusMeta = QA_STATUS_META[qa.status];
+              return (
+                <div key={qa.id} className="rounded-lg border bg-muted/20">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedQaId(expanded ? null : qa.id)}
+                    className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/40"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-primary">
+                        {qa.code}
+                      </span>
+                      <span
+                        className={cn(
+                          "shrink-0 rounded-full border px-1.5 py-px text-[10px] font-medium",
+                          statusMeta.badgeClass
+                        )}
+                      >
+                        {statusMeta.label}
+                      </span>
+                      <span className="truncate text-[12.5px] font-medium text-foreground">
+                        {qa.question}
+                      </span>
+                    </div>
+                    <ChevronDown
+                      className={cn(
+                        "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
+                        expanded && "rotate-180"
+                      )}
+                    />
+                  </button>
+
+                  {expanded && (
+                    <div className="grid gap-2 border-t border-border/60 px-3 py-2.5 text-[12px]">
+                      <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/70 px-3 py-2 text-emerald-950/90 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-100/90">
+                        <span className="font-semibold text-emerald-800 dark:text-emerald-300">
+                          最终定论：
+                        </span>
+                        {qa.verdict}
+                      </div>
+                      {qa.pitfall && (
+                        <div className="rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-amber-950/90 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-100/90">
+                          <span className="font-semibold text-amber-800 dark:text-amber-300">
+                            避坑纠偏：
+                          </span>
+                          {qa.pitfall}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-muted-foreground">
+                        <span>依据：{qa.source}</span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void copyQaLink(qa)}
+                            className="inline-flex items-center gap-1 rounded border border-border bg-card px-2 py-0.5 text-[11px] text-foreground hover:border-primary/40 hover:text-primary"
+                          >
+                            <Copy className="h-3 w-3" />
+                            复制直达链接
+                          </button>
+                          <Link
+                            to={`/football/qa?id=${encodeURIComponent(qa.id)}`}
+                            className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline"
+                          >
+                            查看完整参数表
+                            <ArrowUpRight className="h-3 w-3" />
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

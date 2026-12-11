@@ -3,6 +3,7 @@ import { CalendarDays, ChevronRight, MapPin } from "lucide-react";
 import { TeamSideBadge } from "@/components/TeamSideBadge";
 import { type Discipline, type Entry, type MatchItem } from "@/lib/data";
 import {
+  formatMatchDisplayName,
   getMatchExecution,
   getMatchWinnerLoser,
   isPersonalGoalEvent,
@@ -85,10 +86,8 @@ export function PortalMatchCard({
             </span>
           )}
           <span className="truncate font-semibold text-[#334155]">
-            {match.stage}
-            {match.group ? ` · ${match.group}` : ""} · {match.round}
+            {formatMatchDisplayName(match, { includeDiscipline: false })}
           </span>
-          <span className="font-mono text-[10.5px] text-[#94A3B8]">场{match.code}</span>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">

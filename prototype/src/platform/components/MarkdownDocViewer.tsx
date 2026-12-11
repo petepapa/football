@@ -33,6 +33,7 @@ export interface MarkdownDocViewerProps {
   deployHint?: string;
   directoryTree: string;
   handoffNotes: string[];
+  extraHeaderAction?: React.ReactNode;
 }
 
 interface HeadingNode {
@@ -348,6 +349,7 @@ export function MarkdownDocViewer({
   deployHint = "仓库根目录 prototype/ 已配置 vercel.json SPA 重写，所有深链接均可直接访问。",
   directoryTree,
   handoffNotes,
+  extraHeaderAction,
 }: MarkdownDocViewerProps) {
   const [activeTab, setActiveTab] = React.useState<"spec" | "handoff">("spec");
   const [tocQuery, setTocQuery] = React.useState("");
@@ -416,6 +418,7 @@ export function MarkdownDocViewer({
             <Copy className="h-3.5 w-3.5" />
             复制文档
           </Button>
+          {extraHeaderAction}
         </div>
       </div>
 

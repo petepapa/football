@@ -23,6 +23,7 @@ import {
   type PageMetaItem,
 } from "@/platform/components/WorkspaceShell";
 import { WorkspaceFooter } from "@/platform/components/WorkspaceFooter";
+import { PageQaTriggerBar } from "@/components/football/PageQaDrawer";
 
 export type PageId =
   | "dashboard"
@@ -137,6 +138,7 @@ export function AppLayout() {
         navItems={prototypeNav}
         dataHint="数据为汉峪小学第四届「校长杯」模拟数据，支持内存态交互演示，刷新后重置。"
         versionText="校园足球赛事平台 · 全周期原型 V1.0"
+        extraSlot={<PageQaTriggerBar pathname={pathname} />}
       />
     </>
   );

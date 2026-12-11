@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowUpRight, ChevronLeft, FileText, Globe, Monitor, Smartphone } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, CircleHelp, FileText, Globe, Monitor, Smartphone } from "lucide-react";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { cn } from "@/lib/utils";
 import { getProjectByPathname } from "@/platform/registry";
@@ -32,6 +32,10 @@ export function PrototypeBar() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const currentProject = getProjectByPathname(pathname);
+
+  if (pathname === "/" || pathname.startsWith("/master-platform")) {
+    return null;
+  }
 
   if (currentProject?.portalEntry && pathname.startsWith(currentProject.portalEntry)) {
     return null;
@@ -69,6 +73,7 @@ export function PrototypeBar() {
       match: (p: string) =>
         p.startsWith(currentProject.basePath) &&
         !p.startsWith(currentProject.docsEntry) &&
+        !(currentProject.qaEntry && p.startsWith(currentProject.qaEntry)) &&
         !p.startsWith(currentProject.mobileEntry) &&
         !(currentProject.portalEntry && p.startsWith(currentProject.portalEntry)),
     },
@@ -95,6 +100,16 @@ export function PrototypeBar() {
       icon: FileText,
       match: (p: string) => p.startsWith(currentProject.docsEntry),
     },
+    ...(currentProject.qaEntry
+      ? [
+          {
+            label: "规则速查",
+            path: currentProject.qaEntry,
+            icon: CircleHelp,
+            match: (p: string) => p.startsWith(currentProject.qaEntry!),
+          },
+        ]
+      : []),
   ];
 
   return (

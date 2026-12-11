@@ -819,7 +819,7 @@ export function StatsAwardsPage() {
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle className="text-[14px]">球队数据榜</CardTitle>
             <span className="text-[11.5px] text-muted-foreground">
-              {teamStatMode === "attack" && "按总进球降序 · 展示进攻火力与场均进球"}
+              {teamStatMode === "attack" && "按总进球降序 · 展示进攻火力、射门与角球压迫力（射门不含乌龙球）"}
               {teamStatMode === "defense" &&
                 (teamStats.minQualifiedMatches >= 2
                   ? `已赛 ≥ ${teamStats.minQualifiedMatches} 场入主榜 · 按场均失球升序，同均场次多优先`
@@ -871,7 +871,14 @@ export function StatsAwardsPage() {
                         <TableHead className="text-center font-semibold text-primary">进球 ↓</TableHead>
                         <TableHead className="text-center">场均进球</TableHead>
                         <TableHead className="text-center">净胜球</TableHead>
-                        {teamStats.hasShots && <TableHead className="text-center">射门</TableHead>}
+                        {teamStats.hasShots && (
+                          <TableHead
+                            className="text-center"
+                            title="含己方主动进球、射偏/被扑与点球未进（不含乌龙球）"
+                          >
+                            射门
+                          </TableHead>
+                        )}
                         {teamStats.hasCorners && <TableHead className="text-right">角球</TableHead>}
                       </>
                     )}
@@ -1007,7 +1014,7 @@ export function StatsAwardsPage() {
                 <div className="border-t bg-muted/20 px-4 py-2 text-[11.5px] text-muted-foreground">
                   提示：本设项未录入的部分过程事件（
                   {[
-                    !teamStats.hasShots && "射偏",
+                    !teamStats.hasShots && "射偏/被扑",
                     !teamStats.hasCorners && "角球",
                     !teamStats.hasFouls && "犯规",
                   ]
@@ -1113,7 +1120,7 @@ export function StatsAwardsPage() {
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-[14px]">射手榜（零值隐藏）</CardTitle>
-                <span className="text-[11px] text-muted-foreground">按 进球 → 少点球 → 少场次</span>
+                <span className="text-[11px] text-muted-foreground">全设项累计 · 进球 → 少点球 → 少场次</span>
               </div>
             </CardHeader>
             <CardContent className="grid gap-2">
@@ -1167,7 +1174,7 @@ export function StatsAwardsPage() {
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-[14px]">全场 MVP 榜</CardTitle>
-                <span className="text-[11px] text-muted-foreground">按累计次数 · 同次并列</span>
+                <span className="text-[11px] text-muted-foreground">全设项累计 · 同次并列</span>
               </div>
             </CardHeader>
             <CardContent className="grid gap-2">

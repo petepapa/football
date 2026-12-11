@@ -22,9 +22,11 @@ import { type Student } from "@/lib/data";
 import {
   computePlayerPlayingTimes,
   computeScoresFromEvents,
+  evaluateFifaForfeit,
   eventTotalSeconds,
   formatDurationMMSS,
   formatEventTime,
+  formatMatchDisplayName,
   formatMatchEventLabel,
   getEventScoreDelta,
   getExpectedStartersCount,
@@ -39,11 +41,13 @@ import {
   isPersonalGoalEvent,
   JERSEY_COLORS,
   resetMatchExecution,
+  saveMatchDraft,
   submitMatchResult,
   updateMatchJerseys,
   updateMatchStarters,
   usePrototypeState,
   validateMatchEventTime,
+  type ForfeitScoreMode,
   type JerseyColorKey,
   type MatchEventItem,
   type MatchEventType,
@@ -51,8 +55,6 @@ import {
 import { toast } from "@/lib/toast";
 import { MobileBottomSheet, PhoneViewport } from "../PhoneChrome";
 import {
-  setMobileOcrImportPayload,
-  useMobileOcrImportPayload,
   useSelectedMobileMatchEntryMode,
   useSelectedMobileMatchId,
 } from "../mobileSelection";
@@ -61,8 +63,8 @@ import type { MobileScreenContext } from "../types";
 const SCORE_EVENTS: { type: MatchEventType; label: string }[] = [
   { type: "goal", label: "进球" },
   { type: "penalty_goal", label: "点球进" },
-  { type: "free_kick_goal", label: "任意球进" },
-  { type: "shot_miss", label: "射门未进" },
+  { type: "free_kick_goal", label: "任意球直接破门" },
+  { type: "shot_miss", label: "射偏/被扑" },
   { type: "penalty_miss", label: "点球未进" },
   { type: "own_goal", label: "乌龙球" },
 ];
@@ -266,7 +268,6 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
   const { disciplines, entries } = usePrototypeState();
   const selectedId = useSelectedMobileMatchId();
   const entryMode = useSelectedMobileMatchEntryMode();
-  const ocrImportPayload = useMobileOcrImportPayload();
   const allMatches = getMergedMatches().filter((m) => m.status !== "locked");
   const match =
     allMatches.find((m) => m.id === selectedId) ??
@@ -286,6 +287,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
   const extraPeriods = extraEnabledByRule ? Math.max(1, extraRule?.extraPeriods ?? 2) : 0;
   const extraPeriodMinutes = extraRule?.extraPeriodMinutes ?? 5;
   const expectedStarters = getExpectedStartersCount(discipline?.format);
+  const minStartPlayers = discipline?.rules.minStartPlayers ?? Math.min(expectedStarters, 3);
 
   const homeEntry = match
     ? entries.find((e) => e.disciplineId === match.disciplineId && e.shortName === match.home)
@@ -315,6 +317,13 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
   const [forfeitSide, setForfeitSide] = React.useState<"home" | "away">(
     exec?.forfeitSide ?? "away"
   );
+  const [forfeitScoreMode, setForfeitScoreMode] = React.useState<ForfeitScoreMode>(
+    exec?.forfeitScoreMode ?? "default_penalty"
+  );
+  const [moreSelection, setMoreSelection] = React.useState<
+    "forfeit_home" | "forfeit_away" | "clear" | null
+  >(null);
+  const [clearConfirmOpen, setClearConfirmOpen] = React.useState(false);
   const [homeJersey, setHomeJersey] = React.useState<JerseyColorKey>(exec?.homeJersey ?? "red");
   const [awayJersey, setAwayJersey] = React.useState<JerseyColorKey>(exec?.awayJersey ?? "blue");
   const [events, setEvents] = React.useState<MatchEventItem[]>(exec?.events ?? []);
@@ -356,6 +365,22 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
 
   // 主客队各自独立的首发编辑态
   const [editStartersSide, setEditStartersSide] = React.useState<"home" | "away" | null>(null);
+  const [lowStartersConfirm, setLowStartersConfirm] = React.useState<{
+    warnings: string[];
+    sideToEdit: "home" | "away";
+  } | null>(null);
+
+  // 操场单手录分：3.5 秒浮动「撤销」轻提示条（点错 1 秒原路撤回）
+  const [quickUndoToast, setQuickUndoToast] = React.useState<{
+    ids: string[];
+    label: string;
+  } | null>(null);
+
+  React.useEffect(() => {
+    if (!quickUndoToast) return;
+    const t = window.setTimeout(() => setQuickUndoToast(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [quickUndoToast]);
 
   // 抽屉控制
   const [eventSheet, setEventSheet] = React.useState<{
@@ -386,12 +411,8 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
   const [resetClockConfirmOpen, setResetClockConfirmOpen] = React.useState(false);
   const [finishSheetOpen, setFinishSheetOpen] = React.useState(false);
   const [exitConfirmOpen, setExitConfirmOpen] = React.useState(false);
-  const [confirmClearDraft, setConfirmClearDraft] = React.useState(false);
   const [revokeReason, setRevokeReason] = React.useState("");
   const [ocrBanner, setOcrBanner] = React.useState(false);
-  const [ocrFloatingToast, setOcrFloatingToast] = React.useState<string | null>(null);
-  const [ocrFloatingVisible, setOcrFloatingVisible] = React.useState(false);
-  const [ocrNoticeSheetOpen, setOcrNoticeSheetOpen] = React.useState(false);
   const [isEditingFinished, setIsEditingFinished] = React.useState(
     () => exec?.state === "FINISHED" && entryMode === "ocr"
   );
@@ -409,6 +430,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     if (!exec || !match) return;
     setResultType(exec.resultType);
     setForfeitSide(exec.forfeitSide ?? "away");
+    setForfeitScoreMode(exec.forfeitScoreMode ?? "default_penalty");
     setHomeJersey(exec.homeJersey ?? "red");
     setAwayJersey(exec.awayJersey ?? "blue");
     setManualHome(String(exec.homeScore ?? 0));
@@ -427,6 +449,8 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     setClockSec(exec.state === "FINISHED" ? fullMatchSec : 0);
     setTimerRunning(false);
     setEditStartersSide(null);
+    setLowStartersConfirm(null);
+    setQuickUndoToast(null);
     setHalftimeDraft({ home: null, away: null });
     setEventSheet(null);
     setSubSheet(null);
@@ -436,7 +460,8 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     setResetClockConfirmOpen(false);
     setFinishSheetOpen(false);
     setExitConfirmOpen(false);
-    setConfirmClearDraft(false);
+    setClearConfirmOpen(false);
+    setMoreSelection(null);
     setRevokeReason("");
     setEditingId(null);
     setIsEditingFinished(exec.state === "FINISHED" && entryMode === "ocr");
@@ -456,12 +481,6 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
       setEvents(ocrEvents);
       setScoreMode("auto");
       setOcrBanner(true);
-      const toastMsg =
-        ocrImportPayload && ocrImportPayload.matchId === match.id
-          ? ocrImportPayload.summaryText
-          : "已导入识别出的比赛记录，核对无误后点右上角「完赛」";
-      setOcrFloatingToast(toastMsg);
-      setOcrFloatingVisible(true);
     } else if (exec.state !== "FINISHED" && entryMode === "quick") {
       setEvents(exec.events);
       setScoreMode("manual");
@@ -478,23 +497,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
       );
       setOcrBanner(false);
     }
-  }, [match?.id, entryMode, ocrImportPayload?.nonce]);
-
-  // 识图导入成功浮动提示自动淡出（3.2 秒后淡出消失，不占常驻版面）
-  React.useEffect(() => {
-    if (!ocrFloatingVisible) return;
-    const fadeTimer = window.setTimeout(() => setOcrFloatingVisible(false), 3200);
-    const clearTimer = window.setTimeout(() => setOcrFloatingToast(null), 3700);
-    return () => {
-      window.clearTimeout(fadeTimer);
-      window.clearTimeout(clearTimer);
-    };
-  }, [ocrFloatingVisible, ocrFloatingToast]);
-
-  const activeOcrNotices =
-    ocrImportPayload && match && ocrImportPayload.matchId === match.id
-      ? ocrImportPayload.skippedNotices
-      : [];
+  }, [match?.id, entryMode]);
 
   // 计时器每秒推进
   React.useEffect(() => {
@@ -512,9 +515,11 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     resultType !== "normal" || scoreMode === "auto" || (isValidManualHome && isValidManualAway);
   const effectiveHomeScore =
     resultType === "forfeit"
-      ? forfeitSide === "home"
-        ? 0
-        : 3
+      ? isValidManualHome
+        ? Number(manualHome.trim())
+        : forfeitSide === "home"
+          ? (discipline?.rules.forfeitRule.loserScore ?? 0)
+          : (discipline?.rules.forfeitRule.winnerScore ?? 3)
       : scoreMode === "auto"
         ? autoScores.home
         : isValidManualHome
@@ -522,14 +527,123 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
           : 0;
   const effectiveAwayScore =
     resultType === "forfeit"
-      ? forfeitSide === "away"
-        ? 0
-        : 3
+      ? isValidManualAway
+        ? Number(manualAway.trim())
+        : forfeitSide === "away"
+          ? (discipline?.rules.forfeitRule.loserScore ?? 0)
+          : (discipline?.rules.forfeitRule.winnerScore ?? 3)
       : scoreMode === "auto"
         ? autoScores.away
         : isValidManualAway
           ? Number(manualAway.trim())
           : 0;
+
+  const actualHomeForForfeit =
+    resultType === "forfeit"
+      ? autoScores.home
+      : scoreMode === "auto"
+        ? autoScores.home
+        : isValidManualHome
+          ? Number(manualHome.trim())
+          : autoScores.home;
+  const actualAwayForForfeit =
+    resultType === "forfeit"
+      ? autoScores.away
+      : scoreMode === "auto"
+        ? autoScores.away
+        : isValidManualAway
+          ? Number(manualAway.trim())
+          : autoScores.away;
+  const hasActualForfeitProgress =
+    phase !== "pre" ||
+    clockSec > 0 ||
+    events.length > 0 ||
+    (resultType === "normal" &&
+      scoreMode === "manual" &&
+      (actualHomeForForfeit > 0 || actualAwayForForfeit > 0));
+  const selectedForfeitSide =
+    moreSelection === "forfeit_home"
+      ? "home"
+      : moreSelection === "forfeit_away"
+        ? "away"
+        : null;
+  const draftForfeitEval = selectedForfeitSide
+    ? evaluateFifaForfeit({
+        forfeitSide: selectedForfeitSide,
+        actualHome: actualHomeForForfeit,
+        actualAway: actualAwayForForfeit,
+        hasActualProgress: hasActualForfeitProgress,
+        rule: discipline?.rules.forfeitRule,
+      })
+    : null;
+
+  // 弃权态下仍允许补录事件；当新增/修改/删除进球或红黄牌事件时，自动按弃权规则重算大比分兜底（防止补录客队进球把 3:0 冲成 0:1）
+  const forfeitEventSyncKey = `${events.length}:${autoScores.home}:${autoScores.away}`;
+  const prevForfeitEventSyncKeyRef = React.useRef(forfeitEventSyncKey);
+  React.useEffect(() => {
+    if (prevForfeitEventSyncKeyRef.current === forfeitEventSyncKey) return;
+    prevForfeitEventSyncKeyRef.current = forfeitEventSyncKey;
+    if (resultType !== "forfeit") return;
+    const evalRes = evaluateFifaForfeit({
+      forfeitSide,
+      actualHome: autoScores.home,
+      actualAway: autoScores.away,
+      hasActualProgress: phase !== "pre" || clockSec > 0 || events.length > 0,
+      rule: discipline?.rules.forfeitRule,
+    });
+    setForfeitScoreMode(evalRes.mode);
+    setManualHome(String(evalRes.homeScore));
+    setManualAway(String(evalRes.awayScore));
+  }, [
+    forfeitEventSyncKey,
+    resultType,
+    forfeitSide,
+    autoScores.home,
+    autoScores.away,
+    phase,
+    clockSec,
+    events.length,
+    discipline?.rules.forfeitRule,
+  ]);
+
+  // 自动算分模式下：无计时、无事件、未指定 MVP 且未走识图导入的默认 0:0 视为“纯白板”，完赛时做二次确认防误触
+  const isBlankZeroZero =
+    resultType === "normal" &&
+    scoreMode === "auto" &&
+    exec?.state !== "FINISHED" &&
+    phase === "pre" &&
+    clockSec === 0 &&
+    events.length === 0 &&
+    !mvp &&
+    !ocrBanner &&
+    effectiveHomeScore === 0 &&
+    effectiveAwayScore === 0;
+
+  const needsPenaltyShootout =
+    resultType === "normal" && isKnockout && effectiveHomeScore === effectiveAwayScore;
+  const hasValidPenHome = /^\d+$/.test(penaltyHome.trim());
+  const hasValidPenAway = /^\d+$/.test(penaltyAway.trim());
+  const parsedPenHome = hasValidPenHome ? Number(penaltyHome.trim()) : 0;
+  const parsedPenAway = hasValidPenAway ? Number(penaltyAway.trim()) : 0;
+  const penaltyTie =
+    needsPenaltyShootout && hasValidPenHome && hasValidPenAway && parsedPenHome === parsedPenAway;
+  const penaltyWinnerName =
+    needsPenaltyShootout && hasValidPenHome && hasValidPenAway && parsedPenHome !== parsedPenAway
+      ? parsedPenHome > parsedPenAway
+        ? match?.home ?? "主队"
+        : match?.away ?? "客队"
+      : null;
+  const penaltyIncomplete = needsPenaltyShootout && !penaltyWinnerName;
+
+  const stepPenalty = (
+    setter: React.Dispatch<React.SetStateAction<string>>,
+    delta: number
+  ) => {
+    setter((prev) => {
+      const cur = /^\d+$/.test(prev.trim()) ? Number(prev.trim()) : 0;
+      return String(Math.max(0, cur + delta));
+    });
+  };
 
   const isScoreTied = effectiveHomeScore === effectiveAwayScore;
   const hasExistingExtraEvent = React.useMemo(
@@ -711,7 +825,18 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
   }, [events, periodOptions]);
 
   const appendEvents = (newItems: MatchEventItem[]) => {
-    setEvents((prev) => [...prev, ...newItems]);
+    setEvents((prev) => {
+      const next = [...prev, ...newItems];
+      if (match && exec?.state !== "FINISHED") {
+        const nextScores = computeScoresFromEvents(next);
+        saveMatchDraft(match.id, {
+          events: next,
+          homeScore: nextScores.home,
+          awayScore: nextScores.away,
+        });
+      }
+      return next;
+    });
   };
 
   const openEventSheet = (payload: {
@@ -814,7 +939,12 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
       toast.warning(eventSheetTimeError);
       return;
     }
-    const { side, player } = eventSheet;
+    const { side, player: rawPlayer } = eventSheet;
+    if ((type === "yellow" || type === "red") && !rawPlayer) {
+      toast.warning("红黄牌涉及个人停赛，请点击具体球员录入");
+      return;
+    }
+    const player = type === "corner" ? undefined : rawPlayer;
     const { minute: evMin, second: evSec } = parseTimeInputs(eventMinute, eventSecond);
     const targetPeriod = eventPeriod || currentPeriodLabel;
     const items: MatchEventItem[] = [];
@@ -830,6 +960,11 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
       type,
     };
     items.push(mainEvent);
+
+    const evTimeLabel = formatEventTime(mainEvent);
+    const toastSummary = `${player ?? (side === "home" ? match.home : match.away)} · ${formatMatchEventLabel(
+      mainEvent
+    )}${evTimeLabel ? ` (${evTimeLabel})` : ""}`;
 
     // FIFA 两黄变一红自动联动
     const priorYellows = player
@@ -847,13 +982,15 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
         note: "两黄变一红",
       });
       toast.warning(`${player} 本场累计第 2 张黄牌，已自动追加「两黄变一红」`);
+      setQuickUndoToast({
+        ids: items.map((i) => i.id),
+        label: `${player} · 两黄变一红${evTimeLabel ? ` (${evTimeLabel})` : ""}`,
+      });
     } else {
-      const evTimeLabel = formatEventTime(mainEvent);
-      toast.success(
-        `${player ?? (side === "home" ? match.home : match.away)} · ${formatMatchEventLabel(
-          mainEvent
-        )}${evTimeLabel ? ` (${evTimeLabel})` : ""}`
-      );
+      setQuickUndoToast({
+        ids: items.map((i) => i.id),
+        label: toastSummary,
+      });
     }
 
     appendEvents(items);
@@ -947,7 +1084,44 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
   };
 
   // 计时器节次与流转（支持淘汰赛加时联动，外部展示为「场节 + 本节时间」）
-  const handleStartNextPeriod = () => {
+  const handleStartNextPeriod = (skipMinCheck = false) => {
+    const homeCount =
+      phase === "pre"
+        ? homeStarters.length
+        : (halftimeDraft.home ?? Array.from(homePlayInfo.onField)).length;
+    const awayCount =
+      phase === "pre"
+        ? awayStarters.length
+        : (halftimeDraft.away ?? Array.from(awayPlayInfo.onField)).length;
+
+    if (homeRoster.length > 0 && homeCount === 0) {
+      toast.warning(`${match?.home ?? "主队"} 尚未选择任何场上球员，请至少选择 1 人`);
+      setEditStartersSide("home");
+      return;
+    }
+    if (awayRoster.length > 0 && awayCount === 0) {
+      toast.warning(`${match?.away ?? "客队"} 尚未选择任何场上球员，请至少选择 1 人`);
+      setEditStartersSide("away");
+      return;
+    }
+
+    if (!skipMinCheck) {
+      const warnings: string[] = [];
+      let firstLowSide: "home" | "away" = "home";
+      if (homeRoster.length > 0 && homeCount < minStartPlayers) {
+        warnings.push(`${match?.home ?? "主队"}当前仅选 ${homeCount} 人`);
+        firstLowSide = "home";
+      }
+      if (awayRoster.length > 0 && awayCount < minStartPlayers) {
+        warnings.push(`${match?.away ?? "客队"}当前仅选 ${awayCount} 人`);
+        if (warnings.length === 1) firstLowSide = "away";
+      }
+      if (warnings.length > 0) {
+        setLowStartersConfirm({ warnings, sideToEdit: firstLowSide });
+        return;
+      }
+    }
+
     const nextIdx = phase === "halftime" ? Math.min(safePeriodIdx + 1, periodOptions.length - 1) : 0;
     const nextPeriodName = periodOptions[nextIdx] ?? "下半场";
     const boundarySec = getPeriodStartSeconds(nextIdx, periods, periodMinutes, extraPeriodMinutes);
@@ -1072,6 +1246,13 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     const nextBase = getPeriodStartSeconds(nextIdx, periods, periodMinutes, extraPeriodMinutes);
     setPeriodIdx(nextIdx);
     setClockSec(nextBase + nextRelSec);
+    if (nextIdx === 0 && nextRelSec === 0) {
+      setPhase("pre");
+      setTimerRunning(false);
+      setClockAdjustOpen(false);
+      toast.success("首节已归零，已恢复等待开赛状态（可编辑首发）");
+      return;
+    }
     if (phase === "pre" && (nextRelSec > 0 || nextIdx > 0)) {
       setPhase("live");
     }
@@ -1128,31 +1309,6 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     toast.success("已更新该条记录");
   };
 
-  const applyForfeitPreset = (side: "home" | "away") => {
-    if (resultType === "forfeit" && forfeitSide === side) {
-      setResultType("normal");
-      setScoreMode("auto");
-      return;
-    }
-    const rule = discipline?.rules.forfeitRule ?? {
-      winnerScore: 3,
-      loserScore: 0,
-      keepLargerActual: true,
-    };
-    setResultType("forfeit");
-    setForfeitSide(side);
-    setScoreMode("manual");
-    if (side === "away") {
-      setManualHome(String(rule.winnerScore));
-      setManualAway(String(rule.loserScore));
-    } else {
-      setManualHome(String(rule.loserScore));
-      setManualAway(String(rule.winnerScore));
-    }
-    setPenaltyHome("");
-    setPenaltyAway("");
-  };
-
   const handleConfirm = () => {
     if (!match || !exec) return;
     if (resultType === "normal" && !hasValidScore) {
@@ -1175,24 +1331,29 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
         return;
       }
     }
-    setTimerRunning(false);
-    setPhase("ended");
-    submitMatchResult(match.id, {
+    const wasFinished = exec.state === "FINISHED";
+    const submitRes = submitMatchResult(match.id, {
       resultType,
       forfeitSide: resultType === "forfeit" ? forfeitSide : undefined,
+      forfeitScoreMode: resultType === "forfeit" ? forfeitScoreMode : undefined,
       homeJersey,
       awayJersey,
       homeStarters,
       awayStarters,
       homeScore: effectiveHomeScore,
       awayScore: effectiveAwayScore,
-      penaltyHome: penaltyHome.trim() !== "" ? Number(penaltyHome) : undefined,
-      penaltyAway: penaltyAway.trim() !== "" ? Number(penaltyAway) : undefined,
+      penaltyHome: needsPenaltyShootout && hasValidPenHome ? parsedPenHome : undefined,
+      penaltyAway: needsPenaltyShootout && hasValidPenAway ? parsedPenAway : undefined,
       mvp: mvp || undefined,
       events,
-      reason: exec.state === "FINISHED" ? reason.trim() || "移动端现场核对更正" : undefined,
+      reason: wasFinished ? reason.trim() || "移动端现场核对更正" : undefined,
     });
-    const wasFinished = exec.state === "FINISHED";
+    if (!submitRes.ok) {
+      toast.warning(submitRes.error ?? "当前修改与下游已完赛晋级冲突，已阻断保存");
+      return;
+    }
+    setTimerRunning(false);
+    setPhase("ended");
     setFinishSheetOpen(false);
     setReason("");
     toast.success(
@@ -1223,9 +1384,13 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     }
     return (
       events.length !== exec.events.length ||
+      JSON.stringify(events) !== JSON.stringify(exec.events) ||
       resultType !== exec.resultType ||
+      (resultType === "forfeit" && forfeitSide !== (exec.forfeitSide ?? "away")) ||
       effectiveHomeScore !== (exec.homeScore ?? 0) ||
       effectiveAwayScore !== (exec.awayScore ?? 0) ||
+      penaltyHome !== (exec.penaltyHome !== undefined ? String(exec.penaltyHome) : "") ||
+      penaltyAway !== (exec.penaltyAway !== undefined ? String(exec.penaltyAway) : "") ||
       mvp !== (exec.mvp ?? "") ||
       reason.trim() !== ""
     );
@@ -1236,14 +1401,24 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     clockSec,
     timerRunning,
     ocrBanner,
-    events.length,
+    events,
     resultType,
+    forfeitSide,
     mvp,
     scoreMode,
     effectiveHomeScore,
     effectiveAwayScore,
+    penaltyHome,
+    penaltyAway,
     reason,
   ]);
+
+  const showPendingSubmitBanner = Boolean(
+    exec &&
+      executable &&
+      ((exec.state !== "FINISHED" && resultType === "forfeit") ||
+        (exec.state === "FINISHED" && hasUnsavedWork))
+  );
 
   const handleAttemptBack = () => {
     if (hasUnsavedWork) {
@@ -1301,12 +1476,15 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
         .map((e) => e.player!)
     );
     const onFieldSet = getEffectiveOnField(side);
-    const onFieldStudents = roster.filter((s) => {
-      const label = playerLabel(s);
-      return isEditingStarters
-        ? starters.includes(label)
-        : !redCardedSet.has(label) && onFieldSet.has(label);
-    });
+    const isGoalkeeper = (s: Student) => s.position === "门将";
+    const onFieldStudents = roster
+      .filter((s) => {
+        const label = playerLabel(s);
+        return isEditingStarters
+          ? starters.includes(label)
+          : !redCardedSet.has(label) && onFieldSet.has(label);
+      })
+      .sort((a, b) => Number(isGoalkeeper(a)) - Number(isGoalkeeper(b)));
     const benchStudents = roster.filter((s) => {
       const label = playerLabel(s);
       return isEditingStarters
@@ -1352,6 +1530,11 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
         <div className={`min-w-0 flex-1 ${!isHome ? "text-right" : ""}`}>
           <div className={`flex items-center gap-1 ${!isHome ? "flex-row-reverse" : ""}`}>
             <span className="truncate text-[11.5px] font-medium text-[var(--m-fg)]">{s.name}</span>
+            {isGoalkeeper(s) && (
+              <span className="shrink-0 rounded bg-[var(--m-sky-soft)] px-1 py-[1px] text-[8.5px] font-semibold leading-none text-[var(--m-sky-text)]">
+                门
+              </span>
+            )}
             {isSentOff && (
               <span className="shrink-0 rounded bg-rose-500/15 px-1 text-[8.5px] font-semibold text-rose-500">
                 罚下
@@ -1377,16 +1560,15 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
         </div>
       );
 
-      const rightControl =
-        resultType !== "normal" ? null : isEditingStarters ? (
+      const rightControl = isEditingStarters ? (
           <span
             className={`shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-semibold ${
               isStarter
-                ? "bg-[var(--m-brand)] text-[var(--m-brand-fg)]"
+                ? "border border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] text-[var(--m-brand-text)]"
                 : "border border-[var(--m-border)] text-[var(--m-fg-muted)]"
             }`}
           >
-            {isStarter ? "首" : "替"}
+            {isStarter ? "首发" : "替补"}
           </span>
         ) : phase !== "pre" && isOnField && benchStudents.length > 0 ? (
           <button
@@ -1408,7 +1590,6 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
           role="button"
           tabIndex={0}
           onClick={() => {
-            if (resultType !== "normal") return;
             if (isEditingStarters) {
               toggleStarterPlayer(side, label);
               return;
@@ -1442,28 +1623,59 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
       );
     };
 
-    const canEditStarters = resultType === "normal" && (phase === "pre" || phase === "halftime");
+    const canEditStarters = phase === "pre" || phase === "halftime";
 
     return (
       <div className="min-w-0 overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]">
         <div className="h-1 w-full" style={{ backgroundColor: jersey.hex }} />
         <div
-          className={`flex items-center justify-between gap-1 border-b border-[var(--m-border-subtle)] px-2 py-2 ${
+          className={`flex items-center justify-between gap-1.5 border-b border-[var(--m-border-subtle)] px-2 py-2 ${
             !isHome ? "flex-row-reverse" : ""
           }`}
         >
-          <span className="truncate text-[12px] font-bold text-[var(--m-fg)]">{teamName}</span>
+          <div
+            className={`flex min-w-0 items-center gap-1.5 ${
+              !isHome ? "flex-row-reverse" : ""
+            }`}
+          >
+            <button
+              type="button"
+              title="添加球队事件"
+              aria-label={`添加${teamName}球队事件`}
+              onClick={() => openEventSheet({ side, isOnField: true })}
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] text-[var(--m-brand-text)] active:opacity-80"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+            <span className="truncate text-[12px] font-bold text-[var(--m-fg)]">
+              {teamName}
+            </span>
+          </div>
           {canEditStarters && roster.length > 0 && (
             <button
               type="button"
               onClick={() => {
-                setEditStartersSide(isEditingStarters ? null : side);
+                if (isEditingStarters) {
+                  if (roster.length > 0 && onFieldStudents.length === 0) {
+                    toast.warning(`${teamName} 请至少选择 1 名首发球员`);
+                    return;
+                  }
+                  if (roster.length > 0 && onFieldStudents.length < minStartPlayers) {
+                    toast.info(
+                      `${teamName} 当前仅选 ${onFieldStudents.length} 名首发，低于最低开赛人数（${minStartPlayers} 人）`
+                    );
+                  }
+                  setEditStartersSide(null);
+                  setSubSheet(null);
+                  return;
+                }
+                setEditStartersSide(side);
                 setSubSheet(null);
               }}
-              className={`shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-semibold ${
+              className={`inline-flex h-6 shrink-0 items-center rounded-md px-2 text-[10.5px] font-semibold ${
                 isEditingStarters
-                  ? "bg-[var(--m-brand)] text-[var(--m-brand-fg)]"
-                  : "border border-[var(--m-border)] text-[var(--m-fg-muted)]"
+                  ? "bg-emerald-600 text-white shadow-sm active:bg-emerald-700"
+                  : "border border-[var(--m-border)] bg-[var(--m-canvas)] text-[var(--m-fg-muted)] active:bg-[var(--m-subtle)]"
               }`}
             >
               {isEditingStarters ? "完成" : `首发 ${onFieldStudents.length}/${expectedStarters}`}
@@ -1474,21 +1686,16 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
         {roster.length === 0 ? (
           <div className="space-y-1.5 px-2 py-5 text-center text-[10.5px] text-[var(--m-fg-muted)]">
             <div>未录花名册</div>
-            {resultType === "normal" && (
-              <button
-                type="button"
-                onClick={() => openEventSheet({ side, isOnField: true })}
-                className="rounded-lg border border-[var(--m-border)] bg-[var(--m-canvas)] px-2 py-1 text-[10px] font-medium text-[var(--m-fg)]"
-              >
-                + 记球队事件
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => openEventSheet({ side, isOnField: true })}
+              className="rounded-lg border border-[var(--m-border)] bg-[var(--m-canvas)] px-2 py-1 text-[10px] font-medium text-[var(--m-fg)]"
+            >
+              + 记球队事件
+            </button>
           </div>
         ) : (
           <div>
-            <div className="border-b border-[var(--m-border-subtle)] bg-[var(--m-subtle)] px-2 py-0.5 text-[9.5px] font-medium text-[var(--m-fg-muted)]">
-              {isEditingStarters ? "点选首发" : "场上"} ({onFieldStudents.length}/{expectedStarters})
-            </div>
             <div className="divide-y divide-[var(--m-border-subtle)]">
               {onFieldStudents.map((s) => renderPlayerRow(s, true))}
             </div>
@@ -1529,7 +1736,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
   const splitPeriodLabel = nextStartsExtra ? "进加时" : "切节";
   const stopwatchRightLabel =
     phase === "pre"
-      ? "开始"
+      ? "开赛"
       : phase === "halftime"
         ? "开球"
         : phase === "ended"
@@ -1793,6 +2000,9 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
         {renderStatBar("犯规", liveStats.home.foul, liveStats.away.foul)}
         {renderStatBar("黄牌", liveStats.home.yellow, liveStats.away.yellow)}
         {renderStatBar("红牌", liveStats.home.red, liveStats.away.red)}
+        <div className="pt-1 text-center text-[10px] text-[var(--m-fg-faint)]">
+          射门 = 己方主动进球 + 射偏/被扑 + 点球未进（不含乌龙球）
+        </div>
       </div>
     );
   };
@@ -1829,7 +2039,14 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
               <button
                 type="button"
                 onClick={() => {
-                  setConfirmClearDraft(false);
+                  setClearConfirmOpen(false);
+                  setMoreSelection(
+                    resultType === "forfeit"
+                      ? forfeitSide === "home"
+                        ? "forfeit_home"
+                        : "forfeit_away"
+                      : null
+                  );
                   setMoreSheetOpen(true);
                 }}
                 title="更多操作（弃权 / 重录 / 撤回）"
@@ -1858,54 +2075,43 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
       }
       footer={
         executable && !isReadOnlyReport ? (
-          resultType === "normal" ? (
-            /* 底部仅保留单行只读事件播报条，点击拉起时间线回看与精准纠错，释放主屏视口并防止误点完赛 */
-            <button
-              type="button"
-              onClick={() => setTimelineSheetOpen(true)}
-              className="flex w-full items-center justify-between gap-2 rounded-lg bg-[var(--m-subtle)] px-2.5 py-1.5 text-left text-[10.5px] transition-colors active:bg-[var(--m-border-subtle)]"
-            >
-              {latestEvent ? (
-                <>
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                    <MobileEventIcon type={latestEvent.type} />
-                    <span className="truncate text-[var(--m-fg)]">
-                      {latestEvent.period}
-                      {latestEventTime ? ` ${latestEventTime}` : ""}{" "}
-                      {latestEvent.type === "sub"
-                        ? `${latestEvent.player ?? "—"}↓ ${latestEvent.playerIn ?? "—"}↑`
-                        : `${latestEvent.player ?? (latestEvent.team === "home" ? match.home : match.away)} · ${formatMatchEventLabel(
-                            latestEvent
-                          )}`}
-                    </span>
-                  </div>
-                  <span className="shrink-0 font-semibold text-[var(--m-brand-text)]">
-                    共 {events.length} 条 ›
+          /* 底部统一保留单行只读事件播报条，点击拉起时间线回看与精准纠错 */
+          <button
+            type="button"
+            onClick={() => setTimelineSheetOpen(true)}
+            className="flex w-full items-center justify-between gap-2 rounded-lg bg-[var(--m-subtle)] px-2.5 py-1.5 text-left text-[10.5px] transition-colors active:bg-[var(--m-border-subtle)]"
+          >
+            {latestEvent ? (
+              <>
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <MobileEventIcon type={latestEvent.type} />
+                  <span className="truncate text-[var(--m-fg)]">
+                    {latestEvent.period}
+                    {latestEventTime ? ` ${latestEventTime}` : ""}{" "}
+                    {latestEvent.type === "sub"
+                      ? `${latestEvent.player ?? "—"}↓ ${latestEvent.playerIn ?? "—"}↑`
+                      : `${latestEvent.player ?? (latestEvent.team === "home" ? match.home : match.away)} · ${formatMatchEventLabel(
+                          latestEvent
+                        )}`}
                   </span>
-                </>
-              ) : (
-                <>
-                  <span className="truncate text-[var(--m-fg-muted)]">
-                    {phase === "pre"
-                      ? "未开赛可点「首发」调阵，点「开始」进入执裁"
-                      : "点击左右名单球员直接记录事件或换人"}
-                  </span>
-                  <span className="shrink-0 font-semibold text-[var(--m-brand-text)]">
-                    记录 0 ›
-                  </span>
-                </>
-              )}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setFinishSheetOpen(true)}
-              className="flex w-full items-center justify-between gap-2 rounded-lg bg-[var(--m-amber-soft)] px-2.5 py-1.5 text-[10.5px] font-medium text-[var(--m-amber-text)]"
-            >
-              <span>已设为弃权判负（可在右上角「•••」调整）</span>
-              <span className="font-semibold">去确认完赛 ›</span>
-            </button>
-          )
+                </div>
+                <span className="shrink-0 font-semibold text-[var(--m-brand-text)]">
+                  共 {events.length} 条 ›
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="truncate text-[var(--m-fg-muted)]">
+                  {phase === "pre"
+                    ? "未开赛可点「首发」调阵，点「开赛」进入执裁"
+                    : "点击左右名单球员直接记录事件或换人"}
+                </span>
+                <span className="shrink-0 font-semibold text-[var(--m-brand-text)]">
+                  记录 0 ›
+                </span>
+              </>
+            )}
+          </button>
         ) : undefined
       }
     >
@@ -1937,7 +2143,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
           <div className="rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] p-3">
             <div className="flex items-center justify-between gap-2 text-[10px]">
               <span className="truncate font-semibold text-[var(--m-brand-text)]">
-                {discipline?.name} · 场{match.code} · {match.round}
+                {formatMatchDisplayName(match, { disciplineName: discipline?.name })}
               </span>
               <span
                 className={`shrink-0 rounded-full px-2 py-0.5 font-semibold ${
@@ -1951,7 +2157,12 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
             </div>
 
             <div className="mt-2.5 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-              <div className="flex items-center justify-end gap-1.5">
+              <div className="flex min-w-0 items-center justify-end gap-1.5">
+                {resultType === "forfeit" && forfeitSide === "home" && (
+                  <span className="shrink-0 rounded bg-[var(--m-amber-soft)] px-1.5 py-0.5 text-[9px] font-semibold leading-none text-[var(--m-amber-text)]">
+                    弃权
+                  </span>
+                )}
                 <span className="truncate text-[13.5px] font-bold text-[var(--m-fg)]">
                   {match.home}
                 </span>
@@ -1981,7 +2192,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                   )}
               </div>
 
-              <div className="flex items-center justify-start gap-1.5">
+              <div className="flex min-w-0 items-center justify-start gap-1.5">
                 <span
                   className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold"
                   style={{
@@ -1995,6 +2206,11 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                 <span className="truncate text-[13.5px] font-bold text-[var(--m-fg)]">
                   {match.away}
                 </span>
+                {resultType === "forfeit" && forfeitSide === "away" && (
+                  <span className="shrink-0 rounded bg-[var(--m-amber-soft)] px-1.5 py-0.5 text-[9px] font-semibold leading-none text-[var(--m-amber-text)]">
+                    弃权
+                  </span>
+                )}
               </div>
             </div>
 
@@ -2006,6 +2222,12 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
               <span>·</span>
               <span>{discipline?.format ?? "5人制"} {periods}×{periodMinutes}′</span>
             </div>
+
+            {resultType === "forfeit" && (
+              <div className="mt-2 rounded-lg border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] px-2.5 py-1.5 text-center text-[10px] text-[var(--m-amber-text)]">
+                {forfeitSide === "home" ? match.home : match.away}已弃权，本场按弃权规则判负
+              </div>
+            )}
 
             {mvp && (
               <div className="mt-2 flex items-center justify-center gap-1 rounded-lg bg-amber-400/15 px-2.5 py-1 text-[10.5px] font-semibold text-amber-600 dark:text-amber-300">
@@ -2197,34 +2419,29 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
         match &&
         exec && (
           <div className="relative space-y-2.5 p-2.5">
-            {/* 导入成功浮动提示（自动淡出，不占常驻高度） */}
-            {ocrFloatingToast && (
-              <div
-                className={`pointer-events-none fixed left-1/2 top-16 z-40 w-[86%] max-w-[330px] -translate-x-1/2 rounded-full border border-[var(--m-brand-border)] bg-[var(--m-brand)] px-3.5 py-2 text-center text-[11px] font-medium text-[var(--m-brand-fg)] shadow-lg transition-opacity duration-500 ${
-                  ocrFloatingVisible ? "opacity-100" : "opacity-0"
-                }`}
-              >
-                {ocrFloatingToast}
+            {/* 统一待提交顶部提示（按未完赛弃权 / 已完赛更正态区分两条固定文案，免拼接队名） */}
+            {showPendingSubmitBanner && (
+              <div className="rounded-xl border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] px-3 py-1.5 text-center text-[11px] font-medium text-[var(--m-amber-text)]">
+                {exec.state === "FINISHED"
+                  ? "记录已修改，请点击右上角「保存」生效"
+                  : "已有球队弃权，比赛结束 · 请点击右上角「完赛」"}
               </div>
             )}
 
-            {/* 若本次识图存在跳过异常，仅保留极轻的可重开角标（不改变原有操作逻辑） */}
-            {ocrBanner && activeOcrNotices.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setOcrNoticeSheetOpen(true)}
-                className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] px-3 py-1.5 text-[10.5px] font-medium text-[var(--m-amber-text)]"
-              >
-                <span>刚才拍照有 {activeOcrNotices.length} 处未自动导入，点此查看说明</span>
-                <span className="shrink-0 underline">查看</span>
-              </button>
+            {/* 拍照识图顶部提示条 */}
+            {ocrBanner && !showPendingSubmitBanner && (
+              <div className="rounded-xl border border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] px-3 py-1.5 text-center text-[11px] font-medium text-[var(--m-brand-text)]">
+                {exec.state === "FINISHED"
+                  ? "比赛记录识别成功，请核对后点击右上角「保存」"
+                  : "比赛记录识别成功，请核对后点击右上角「完赛」"}
+              </div>
             )}
 
             {/* 1. 顶部对称记分牌 + iPhone 秒表式双控计时器 */}
             <div className="rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] p-2.5">
               <div className="flex items-center justify-between text-[10px] text-[var(--m-fg-muted)]">
                 <span className="truncate font-semibold text-[var(--m-brand-text)]">
-                  {discipline?.name} · 场{match.code} · {match.round}
+                  {formatMatchDisplayName(match, { disciplineName: discipline?.name })}
                 </span>
                 <span className="shrink-0">
                   {discipline?.format ?? "5人制"} {periods}×{periodMinutes}′
@@ -2233,12 +2450,15 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
 
               {/* 主客比分 + 圆形「主/客」球衣图标 */}
               <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                <div className="flex items-center justify-end gap-2">
-                  <div className="min-w-0 text-right">
-                    <div className="truncate text-[13px] font-bold text-[var(--m-fg)]">
-                      {match.home}
-                    </div>
-                  </div>
+                <div className="flex min-w-0 items-center justify-end gap-1.5">
+                  {resultType === "forfeit" && forfeitSide === "home" && (
+                    <span className="shrink-0 rounded bg-[var(--m-amber-soft)] px-1.5 py-0.5 text-[9px] font-semibold leading-none text-[var(--m-amber-text)]">
+                      弃权
+                    </span>
+                  )}
+                  <span className="truncate text-[13px] font-bold text-[var(--m-fg)]">
+                    {match.home}
+                  </span>
                   <button
                     type="button"
                     onClick={() => setJerseySheetOpen(true)}
@@ -2283,14 +2503,14 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                   </div>
                   <span className="mt-0.5 text-[9px] text-[var(--m-fg-muted)]">
                     {resultType === "forfeit"
-                      ? `${forfeitSide === "home" ? "主队" : "客队"}弃权`
+                      ? "弃权判罚"
                       : scoreMode === "auto"
                         ? "点此微调"
                         : "手动·点回自动"}
                   </span>
                 </button>
 
-                <div className="flex items-center justify-start gap-2">
+                <div className="flex min-w-0 items-center justify-start gap-1.5">
                   <button
                     type="button"
                     onClick={() => setJerseySheetOpen(true)}
@@ -2304,11 +2524,14 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                   >
                     客
                   </button>
-                  <div className="min-w-0 text-left">
-                    <div className="truncate text-[13px] font-bold text-[var(--m-fg)]">
-                      {match.away}
-                    </div>
-                  </div>
+                  <span className="truncate text-[13px] font-bold text-[var(--m-fg)]">
+                    {match.away}
+                  </span>
+                  {resultType === "forfeit" && forfeitSide === "away" && (
+                    <span className="shrink-0 rounded bg-[var(--m-amber-soft)] px-1.5 py-0.5 text-[9px] font-semibold leading-none text-[var(--m-amber-text)]">
+                      弃权
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -2378,97 +2601,87 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                 </div>
               )}
 
-              {/* 淘汰赛常规打平时：居中点球大战比分 */}
-              {resultType === "normal" &&
-                isKnockout &&
-                effectiveHomeScore === effectiveAwayScore && (
-                  <div className="mt-2 rounded-lg border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] px-2.5 py-2 text-center">
-                    <div className="mb-1.5 text-[10px] font-semibold text-[var(--m-amber-text)]">
-                      淘汰赛常规打平 · 点球大战决胜
-                    </div>
-                    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                      <input
-                        type="number"
-                        min={0}
-                        placeholder="点球"
-                        value={penaltyHome}
-                        onChange={(e) => setPenaltyHome(e.target.value)}
-                        className="ml-auto h-7 w-16 rounded border border-[var(--m-border)] bg-[var(--m-surface)] text-center font-mono text-[12.5px] font-bold"
-                      />
-                      <span className="font-mono text-[12px] font-bold">:</span>
-                      <input
-                        type="number"
-                        min={0}
-                        placeholder="点球"
-                        value={penaltyAway}
-                        onChange={(e) => setPenaltyAway(e.target.value)}
-                        className="mr-auto h-7 w-16 rounded border border-[var(--m-border)] bg-[var(--m-surface)] text-center font-mono text-[12.5px] font-bold"
-                      />
-                    </div>
-                  </div>
+              {/* 淘汰赛已录点球摘要（未开赛/进行中默认收起避免占屏，统一在点击「完赛」终场抽屉录入） */}
+              {needsPenaltyShootout &&
+                (exec?.state === "FINISHED" ||
+                  penaltyHome.trim() !== "" ||
+                  penaltyAway.trim() !== "") && (
+                  <button
+                    type="button"
+                    onClick={() => setFinishSheetOpen(true)}
+                    className="mt-2 flex w-full items-center justify-between rounded-lg border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] px-2.5 py-1.5 text-[10.5px] text-[var(--m-amber-text)]"
+                  >
+                    <span className="font-semibold">
+                      点球大战决胜：
+                      {hasValidPenHome && hasValidPenAway
+                        ? `${parsedPenHome} : ${parsedPenAway}${
+                            penaltyWinnerName ? `（${penaltyWinnerName} 晋级）` : "（不可打平）"
+                          }`
+                        : "待补充点球比分"}
+                    </span>
+                    <span className="underline">点此修改</span>
+                  </button>
                 )}
 
               {/* 计时条（左：切节/进加时 | 中：场节+时钟，点击可调时或归零 | 右：开始/暂停/继续/开球） */}
-              {resultType === "normal" && (
-                <div className="mt-2.5 grid grid-cols-[68px_1fr_68px] items-center gap-2 border-t border-[var(--m-border-subtle)] pt-2">
-                  <button
-                    type="button"
-                    disabled={splitPeriodDisabled}
-                    onClick={handleSplitPeriod}
-                    title={
-                      isFinalPeriod
-                        ? "已到最后一节"
-                        : nextStartsExtra
-                          ? "结束常规时间并进入加时赛"
-                          : "结束本节并进入节间休息"
-                    }
-                    className={`h-7 rounded-full border text-[11px] font-semibold transition-colors disabled:opacity-35 ${
-                      nextStartsExtra && !splitPeriodDisabled
-                        ? "border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] text-[var(--m-amber-text)]"
-                        : "border-[var(--m-border)] bg-[var(--m-subtle)] text-[var(--m-fg)]"
-                    }`}
-                  >
-                    {splitPeriodLabel}
-                  </button>
+              <div className="mt-2.5 grid grid-cols-[68px_1fr_68px] items-center gap-2 border-t border-[var(--m-border-subtle)] pt-2">
+                <button
+                  type="button"
+                  disabled={splitPeriodDisabled}
+                  onClick={handleSplitPeriod}
+                  title={
+                    isFinalPeriod
+                      ? "已到最后一节"
+                      : nextStartsExtra
+                        ? "结束常规时间并进入加时赛"
+                        : "结束本节并进入节间休息"
+                  }
+                  className={`h-7 rounded-full border text-[11px] font-semibold transition-colors disabled:opacity-35 ${
+                    nextStartsExtra && !splitPeriodDisabled
+                      ? "border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] text-[var(--m-amber-text)]"
+                      : "border-[var(--m-border)] bg-[var(--m-subtle)] text-[var(--m-fg)]"
+                  }`}
+                >
+                  {splitPeriodLabel}
+                </button>
 
-                  <button
-                    type="button"
-                    onClick={openClockAdjustSheet}
-                    title="点击调整场节或时间"
-                    className="flex items-center justify-center gap-1.5 rounded-lg py-0.5 active:bg-[var(--m-subtle)]"
-                  >
-                    <span className="rounded bg-[var(--m-brand-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--m-brand-text)]">
-                      {phase === "pre"
-                        ? "未开赛"
-                        : phase === "halftime"
-                          ? "中场休息"
-                          : phase === "ended"
-                            ? "已完赛"
-                            : currentPeriodLabel}
-                    </span>
-                    <span className="font-mono text-[15px] font-bold tabular-nums text-[var(--m-fg)]">
-                      {formatDurationMMSS(phase === "halftime" ? 0 : periodElapsedSec)}
-                    </span>
-                  </button>
+                <button
+                  type="button"
+                  onClick={openClockAdjustSheet}
+                  title="点击调整场节或时间"
+                  className="flex items-center justify-center gap-1.5 rounded-lg py-0.5 active:bg-[var(--m-subtle)]"
+                >
+                  <span className="rounded bg-[var(--m-brand-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--m-brand-text)]">
+                    {phase === "pre"
+                      ? "未开赛"
+                      : phase === "halftime"
+                        ? "中场休息"
+                        : phase === "ended"
+                          ? "已完赛"
+                          : currentPeriodLabel}
+                  </span>
+                  <span className="font-mono text-[15px] font-bold tabular-nums text-[var(--m-fg)]">
+                    {formatDurationMMSS(phase === "halftime" ? 0 : periodElapsedSec)}
+                  </span>
+                </button>
 
-                  <button
-                    type="button"
-                    onClick={handleStopwatchPrimary}
-                    className={`inline-flex h-7 items-center justify-center gap-1 rounded-full text-[11px] font-semibold transition-colors ${
-                      timerRunning && phase === "live"
-                        ? "bg-rose-500 text-white"
-                        : "bg-[var(--m-brand)] text-[var(--m-brand-fg)]"
-                    }`}
-                  >
-                    {timerRunning && phase === "live" ? (
-                      <Pause className="h-3 w-3" />
-                    ) : (
-                      <Play className="h-3 w-3" />
-                    )}
-                    <span>{stopwatchRightLabel}</span>
-                  </button>
-                </div>
-              )}
+                <button
+                  type="button"
+                  onClick={handleStopwatchPrimary}
+                  className={`inline-flex h-7 items-center justify-center gap-1 rounded-full text-[11px] font-semibold transition-colors ${
+                    timerRunning && phase === "live"
+                      ? "bg-rose-500 text-white"
+                      : "bg-[var(--m-brand)] text-[var(--m-brand-fg)]"
+                  }`}
+                >
+                  {timerRunning && phase === "live" ? (
+                    <Pause className="h-3 w-3" />
+                  ) : (
+                    <Play className="h-3 w-3" />
+                  )}
+                  <span>{stopwatchRightLabel}</span>
+                </button>
+              </div>
 
               {periodOvertime && (
                 <div className="mt-1.5 rounded-lg bg-[var(--m-amber-soft)] px-2 py-1 text-center text-[10px] text-[var(--m-amber-text)]">
@@ -2481,7 +2694,47 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
               )}
             </div>
 
-            {/* 2. 主客队左右对称双列（直接点球员录事件，无需切换主客） */}
+            {/* 3.5 秒浮动撤销轻提示条（操场点错 1 秒原路撤回） */}
+            {quickUndoToast && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] px-3 py-1.5 text-[11px] shadow-sm">
+                <span className="truncate font-medium text-[var(--m-brand-text)]">
+                  已记录：{quickUndoToast.label}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const dropSet = new Set(quickUndoToast.ids);
+                    setEvents((prev) => {
+                      const next = prev.filter((e) => !dropSet.has(e.id));
+                      if (match && exec?.state !== "FINISHED") {
+                        if (next.length === 0) {
+                          saveMatchDraft(match.id, {
+                            events: [],
+                            homeScore: undefined,
+                            awayScore: undefined,
+                          });
+                        } else {
+                          const s = computeScoresFromEvents(next);
+                          saveMatchDraft(match.id, {
+                            events: next,
+                            homeScore: s.home,
+                            awayScore: s.away,
+                          });
+                        }
+                      }
+                      return next;
+                    });
+                    setQuickUndoToast(null);
+                    toast.info("已撤销上一条记录");
+                  }}
+                  className="shrink-0 rounded-md bg-[var(--m-brand)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--m-brand-fg)] active:opacity-80"
+                >
+                  撤销
+                </button>
+              </div>
+            )}
+
+            {/* 2. 主客队左右对称双列（与正常现场录入界面完全一致） */}
             <div className="grid grid-cols-2 items-start gap-1.5">
               {renderSideRosterColumn("home")}
               {renderSideRosterColumn("away")}
@@ -2496,31 +2749,14 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
         onClose={() => setEventSheet(null)}
         title={
           eventSheet && match
-            ? `${eventSheet.player ?? `${eventSheet.side === "home" ? match.home : match.away}（球队）`} · 记录事件`
+            ? eventSheet.player
+              ? `${eventSheet.side === "home" ? match.home : match.away} · ${eventSheet.player} · 记录事件`
+              : `${eventSheet.side === "home" ? match.home : match.away}（球队）· 记录事件`
             : "添加事件"
         }
       >
         {eventSheet && match && (
           <div className="space-y-3">
-            {!eventSheet.player && (
-              <div className="grid grid-cols-2 gap-2">
-                {(["home", "away"] as const).map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setEventSheet({ ...eventSheet, side: s })}
-                    className={`rounded-lg border py-1.5 text-[11.5px] font-semibold ${
-                      eventSheet.side === s
-                        ? "border-[var(--m-brand)] bg-[var(--m-brand-soft)] text-[var(--m-brand-text)]"
-                        : "border-[var(--m-border)] text-[var(--m-fg-muted)]"
-                    }`}
-                  >
-                    {s === "home" ? `主 · ${match.home}` : `客 · ${match.away}`}
-                  </button>
-                ))}
-              </div>
-            )}
-
             {/* 场节与本节时间设置（默认带入当前节计时，支持补录调整） */}
             {renderPeriodTimeBar({
               periodVal: eventPeriod,
@@ -2542,43 +2778,102 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
               </div>
             )}
 
-            <div>
-              <div className="mb-1.5 text-[10.5px] font-medium text-[var(--m-fg-muted)]">
-                射门与得分
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {SCORE_EVENTS.map((item) => (
-                  <button
-                    key={item.type}
-                    type="button"
-                    onClick={() => handleRecordEvent(item.type)}
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-[var(--m-border)] bg-[var(--m-canvas)] py-2 text-[11.5px] font-medium text-[var(--m-fg)] active:bg-[var(--m-subtle)]"
-                  >
-                    <MobileEventIcon type={item.type} />
-                    <span>{item.label}</span>
-                  </button>
-                ))}
-              </div>
+            {/* 第 1 行：高频射门结果（44px 大按钮） */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleRecordEvent("goal")}
+                className="flex h-11 items-center justify-center gap-1.5 rounded-lg border border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] text-[13px] font-semibold text-[var(--m-brand-text)] active:opacity-80"
+              >
+                <MobileEventIcon type="goal" />
+                <span>进球</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRecordEvent("shot_miss")}
+                className="flex h-11 items-center justify-center gap-1.5 rounded-lg border border-[var(--m-border)] bg-[var(--m-canvas)] text-[13px] font-medium text-[var(--m-fg)] active:bg-[var(--m-subtle)]"
+              >
+                <MobileEventIcon type="shot_miss" />
+                <span>射偏/被扑</span>
+              </button>
             </div>
 
-            <div>
-              <div className="mb-1.5 text-[10.5px] font-medium text-[var(--m-fg-muted)]">
-                过程与纪律
-              </div>
+            {/* 第 2 行：点球与任意球（36px，点球进/未进紧邻成对） */}
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { type: "penalty_goal", label: "点球进" },
+                  { type: "penalty_miss", label: "点球未进" },
+                  { type: "free_kick_goal", label: "任意球破门" },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.type}
+                  type="button"
+                  onClick={() => handleRecordEvent(item.type)}
+                  className="flex h-9 items-center justify-center gap-1 rounded-lg border border-[var(--m-border)] bg-[var(--m-canvas)] text-[11.5px] font-medium text-[var(--m-fg)] active:bg-[var(--m-subtle)]"
+                >
+                  <MobileEventIcon type={item.type} />
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* 第 3 行：纪律与乌龙（4 格同位：犯规/乌龙坐标完全一致，球队模式中间 2 格合并为加宽角球） */}
+            {eventSheet.player ? (
               <div className="grid grid-cols-4 gap-1.5">
-                {DISCIPLINE_EVENTS.map((item) => (
+                {(
+                  [
+                    { type: "foul", label: "犯规" },
+                    { type: "yellow", label: "黄牌" },
+                    { type: "red", label: "红牌" },
+                    { type: "own_goal", label: "乌龙球" },
+                  ] as const
+                ).map((item) => (
                   <button
                     key={item.type}
                     type="button"
                     onClick={() => handleRecordEvent(item.type)}
-                    className="flex items-center justify-center gap-1 rounded-lg border border-[var(--m-border)] bg-[var(--m-canvas)] py-2 text-[11.5px] font-medium text-[var(--m-fg)] active:bg-[var(--m-subtle)]"
+                    className="flex h-9 items-center justify-center gap-1 rounded-lg border border-[var(--m-border)] bg-[var(--m-canvas)] text-[11.5px] font-medium text-[var(--m-fg)] active:bg-[var(--m-subtle)]"
                   >
                     <MobileEventIcon type={item.type} />
                     <span>{item.label}</span>
                   </button>
                 ))}
               </div>
-            </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-4 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleRecordEvent("foul")}
+                    className="flex h-9 items-center justify-center gap-1 rounded-lg border border-[var(--m-border)] bg-[var(--m-canvas)] text-[11.5px] font-medium text-[var(--m-fg)] active:bg-[var(--m-subtle)]"
+                  >
+                    <MobileEventIcon type="foul" />
+                    <span>犯规</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRecordEvent("corner")}
+                    className="col-span-2 flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] text-[12px] font-semibold text-[var(--m-brand-text)] active:opacity-80"
+                  >
+                    <MobileEventIcon type="corner" />
+                    <span>角球</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRecordEvent("own_goal")}
+                    className="flex h-9 items-center justify-center gap-1 rounded-lg border border-[var(--m-border)] bg-[var(--m-canvas)] text-[11.5px] font-medium text-[var(--m-fg)] active:bg-[var(--m-subtle)]"
+                  >
+                    <MobileEventIcon type="own_goal" />
+                    <span>乌龙球</span>
+                  </button>
+                </div>
+                <div className="text-[10px] text-[var(--m-fg-muted)]">
+                  黄牌、红牌涉及个人停赛，请点击具体球员录入
+                </div>
+              </div>
+            )}
 
             {eventSheet.player && (
               <div
@@ -2948,136 +3243,212 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
         </div>
       </MobileBottomSheet>
 
-      {/* 抽屉 5：更多操作（主客弃权判负、清空草稿 / 撤回完赛） */}
+      {/* 抽屉 5：更多操作（三选项：主队弃权 / 客队弃权 / 清空重录 + 底部确定按钮） */}
       <MobileBottomSheet
         open={moreSheetOpen}
-        onClose={() => setMoreSheetOpen(false)}
+        onClose={() => {
+          setMoreSheetOpen(false);
+          setMoreSelection(null);
+          setClearConfirmOpen(false);
+        }}
         title="更多操作"
       >
         {match && exec && (
           <div className="space-y-3 text-[12px]">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  applyForfeitPreset("home");
-                  setMoreSheetOpen(false);
-                }}
-                className={`inline-flex items-center justify-center gap-1 rounded-xl border py-2 text-[11.5px] font-semibold ${
-                  resultType === "forfeit" && forfeitSide === "home"
+                onClick={() =>
+                  setMoreSelection((prev) => (prev === "forfeit_home" ? null : "forfeit_home"))
+                }
+                className={`inline-flex items-center justify-center gap-1 rounded-xl border px-1.5 py-2.5 text-[11px] font-semibold transition-colors ${
+                  moreSelection === "forfeit_home"
                     ? "border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] text-[var(--m-amber-text)]"
                     : "border-[var(--m-border)] text-[var(--m-fg)]"
                 }`}
               >
-                <Ban className="h-3.5 w-3.5" />
-                {resultType === "forfeit" && forfeitSide === "home"
-                  ? "取消主队弃权"
-                  : `${match.home} 弃权`}
+                {moreSelection === "forfeit_home" ? (
+                  <Check className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <Ban className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span className="truncate">{match.home} 弃权</span>
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  applyForfeitPreset("away");
-                  setMoreSheetOpen(false);
-                }}
-                className={`inline-flex items-center justify-center gap-1 rounded-xl border py-2 text-[11.5px] font-semibold ${
-                  resultType === "forfeit" && forfeitSide === "away"
+                onClick={() =>
+                  setMoreSelection((prev) => (prev === "forfeit_away" ? null : "forfeit_away"))
+                }
+                className={`inline-flex items-center justify-center gap-1 rounded-xl border px-1.5 py-2.5 text-[11px] font-semibold transition-colors ${
+                  moreSelection === "forfeit_away"
                     ? "border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] text-[var(--m-amber-text)]"
                     : "border-[var(--m-border)] text-[var(--m-fg)]"
                 }`}
               >
-                <Ban className="h-3.5 w-3.5" />
-                {resultType === "forfeit" && forfeitSide === "away"
-                  ? "取消客队弃权"
-                  : `${match.away} 弃权`}
+                {moreSelection === "forfeit_away" ? (
+                  <Check className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <Ban className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span className="truncate">{match.away} 弃权</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setMoreSelection((prev) => (prev === "clear" ? null : "clear"))
+                }
+                className={`inline-flex items-center justify-center gap-1 rounded-xl border px-1.5 py-2.5 text-[11px] font-semibold transition-colors ${
+                  moreSelection === "clear"
+                    ? "border-rose-500 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                    : "border-[var(--m-border)] text-[var(--m-fg)]"
+                }`}
+              >
+                <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                <span>清空重录</span>
               </button>
             </div>
 
-            {exec.state !== "FINISHED" ? (
-              <div className="space-y-2 border-t border-[var(--m-border-subtle)] pt-2.5">
-                {!confirmClearDraft ? (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmClearDraft(true)}
-                    className="w-full rounded-xl border border-rose-400/50 bg-rose-500/10 py-2 font-semibold text-rose-500"
-                  >
-                    清空当前草稿重新录入
-                  </button>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmClearDraft(false)}
-                      className="rounded-xl border border-[var(--m-border)] py-2 text-[var(--m-fg)]"
-                    >
-                      取消
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEvents([]);
-                        setResultType("normal");
-                        setScoreMode("auto");
-                        setManualHome("0");
-                        setManualAway("0");
-                        setPenaltyHome("");
-                        setPenaltyAway("");
-                        setMvp("");
-                        setPhase("pre");
-                        setPeriodIdx(0);
-                        setClockSec(0);
-                        setTimerRunning(false);
-                        setSubSheet(null);
-                        setHalftimeDraft({ home: null, away: null });
-                        setMoreSheetOpen(false);
-                        setConfirmClearDraft(false);
-                        toast.info("已清空本场草稿记录");
-                      }}
-                      className="rounded-xl bg-rose-500 py-2 font-semibold text-white"
-                    >
-                      确认清空
-                    </button>
-                  </div>
-                )}
+            {moreSelection === null && resultType === "forfeit" && (
+              <div className="rounded-xl border border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] px-3 py-2 text-center text-[11px] text-[var(--m-brand-text)]">
+                已取消选中弃权球队，点击「确定」将恢复正常按事件计分（已录数据保留）
               </div>
-            ) : (
-              <div className="space-y-2 border-t border-[var(--m-border-subtle)] pt-2.5">
-                <div className="rounded-lg border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] p-2 text-[10.5px] text-[var(--m-amber-text)]">
-                  仅当整场录错场次时使用「撤回完赛」；若下游淘汰赛已完赛或设项已封榜将自动拦截。
-                </div>
-                <input
-                  type="text"
-                  placeholder="请填写撤回原因（必填）"
-                  value={revokeReason}
-                  onChange={(e) => setRevokeReason(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--m-border)] bg-[var(--m-canvas)] px-2.5 py-2 text-[11.5px]"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
+            )}
+
+            {moreSelection === "clear" && (
+              <div className="rounded-xl border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-center text-[11px] text-rose-600 dark:text-rose-400">
+                选择确定后将二次确认清空本场全部已录数据{exec.state === "FINISHED" ? "（若下游淘汰赛已完赛将阻断）" : ""}
+              </div>
+            )}
+
+            <div className="border-t border-[var(--m-border-subtle)] pt-2.5">
+              <button
+                type="button"
+                data-hotspot="true"
+                disabled={moreSelection === null && resultType === "normal"}
+                onClick={() => {
+                  if (moreSelection === "clear") {
+                    setRevokeReason("");
+                    setClearConfirmOpen(true);
+                    return;
+                  }
+                  if (selectedForfeitSide && draftForfeitEval) {
+                    setResultType("forfeit");
+                    setForfeitSide(selectedForfeitSide);
+                    setForfeitScoreMode(draftForfeitEval.mode);
+                    setScoreMode("manual");
+                    setManualHome(String(draftForfeitEval.homeScore));
+                    setManualAway(String(draftForfeitEval.awayScore));
+                    setPenaltyHome("");
+                    setPenaltyAway("");
+                    setTimerRunning(false);
+                    setMoreSheetOpen(false);
+                    setMoreSelection(null);
+                    toast.info(
+                      `${selectedForfeitSide === "home" ? match.home : match.away}已弃权，请点右上角「${exec.state === "FINISHED" ? "保存" : "完赛"}」`
+                    );
+                    return;
+                  }
+                  if (moreSelection === null && resultType === "forfeit") {
+                    setResultType("normal");
+                    setForfeitScoreMode("default_penalty");
+                    setScoreMode("auto");
+                    setManualHome(String(autoScores.home));
+                    setManualAway(String(autoScores.away));
+                    setMoreSheetOpen(false);
+                    setMoreSelection(null);
+                    toast.info(`已取消弃权标记，恢复正常计分（${autoScores.home}:${autoScores.away}）`);
+                  }
+                }}
+                className={`w-full rounded-xl py-2.5 text-[12.5px] font-semibold transition-opacity disabled:cursor-not-allowed disabled:opacity-40 ${
+                  moreSelection === "clear"
+                    ? "bg-rose-500 text-white"
+                    : "bg-[var(--m-brand)] text-[var(--m-brand-fg)]"
+                }`}
+              >
+                确定
+              </button>
+            </div>
+          </div>
+        )}
+      </MobileBottomSheet>
+
+      {/* 二次确认弹窗：清空重录 */}
+      <MobileBottomSheet
+        open={clearConfirmOpen}
+        onClose={() => setClearConfirmOpen(false)}
+        title="确认清空重录"
+      >
+        {match && exec && (
+          <div className="space-y-3 text-[12px]">
+            <div className="rounded-xl border border-rose-400/40 bg-rose-500/10 p-3 text-center leading-relaxed text-rose-600 dark:text-rose-400">
+              <div className="font-semibold">所有录入数据将会全部清空</div>
+              <div className="mt-1 text-[11px] opacity-90">
+                {exec.state === "FINISHED"
+                  ? "清空后将撤回完赛状态并退回未开始；若与下游已完赛晋级产生矛盾将自动阻断。"
+                  : "将清除本场已录事件、计时与弃权标记，恢复为未开始。"}
+              </div>
+            </div>
+
+            {exec.state === "FINISHED" && (
+              <input
+                type="text"
+                placeholder="请填写清空重录原因（必填）"
+                value={revokeReason}
+                onChange={(e) => setRevokeReason(e.target.value)}
+                className="w-full rounded-lg border border-[var(--m-border)] bg-[var(--m-canvas)] px-3 py-2 text-[11.5px]"
+              />
+            )}
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setClearConfirmOpen(false)}
+                className="rounded-xl border border-[var(--m-border)] bg-[var(--m-subtle)] py-2.5 text-[12.5px] font-semibold text-[var(--m-fg)]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (exec.state === "FINISHED") {
                     if (!revokeReason.trim()) {
-                      toast.warning("请填写撤回完赛的原因");
+                      toast.warning("请填写清空重录原因");
                       return;
                     }
                     const res = resetMatchExecution(match.id, revokeReason);
                     if (!res.ok) {
-                      toast.warning(res.error ?? "无法撤回完赛");
+                      toast.warning(res.error ?? "与下游比赛晋级矛盾，已阻断清空");
                       return;
                     }
-                    setEvents([]);
-                    setPhase("pre");
-                    setClockSec(0);
-                    setTimerRunning(false);
-                    setMoreSheetOpen(false);
-                    setRevokeReason("");
-                    toast.success(`已撤回 场${match.code} 完赛状态`);
-                  }}
-                  className="w-full rounded-xl bg-rose-500 py-2 font-semibold text-white"
-                >
-                  撤回完赛并清空重录
-                </button>
-              </div>
-            )}
+                    setIsEditingFinished(false);
+                  }
+                  setEvents([]);
+                  setResultType("normal");
+                  setForfeitScoreMode("default_penalty");
+                  setScoreMode("auto");
+                  setManualHome("0");
+                  setManualAway("0");
+                  setPenaltyHome("");
+                  setPenaltyAway("");
+                  setMvp("");
+                  setPhase("pre");
+                  setPeriodIdx(0);
+                  setClockSec(0);
+                  setTimerRunning(false);
+                  setSubSheet(null);
+                  setHalftimeDraft({ home: null, away: null });
+                  setClearConfirmOpen(false);
+                  setMoreSheetOpen(false);
+                  setMoreSelection(null);
+                  setRevokeReason("");
+                  setOcrBanner(false);
+                  toast.success(`已清空 场${match.code} 全部录入数据`);
+                }}
+                className="rounded-xl bg-rose-500 py-2.5 text-[12.5px] font-semibold text-white"
+              >
+                确认
+              </button>
+            </div>
           </div>
         )}
       </MobileBottomSheet>
@@ -3250,7 +3621,12 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
           <div className="space-y-3 text-[12px]">
             <div className="rounded-xl border border-[var(--m-border)] bg-[var(--m-subtle)] p-3 text-center">
               <div className="text-[10.5px] text-[var(--m-fg-muted)]">
-                {discipline?.name} · 场{match.code} · {currentPeriodLabel} {formatDurationMMSS(clockSec)}
+                {formatMatchDisplayName(match, { disciplineName: discipline?.name })} ·{" "}
+                {phase === "pre" && clockSec === 0
+                  ? "未开赛"
+                  : phase === "halftime"
+                    ? "中场休息 00:00"
+                    : `${currentPeriodLabel} ${formatDurationMMSS(periodElapsedSec)}`}
               </div>
               <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                 <span className="truncate text-right text-[13px] font-bold text-[var(--m-fg)]">
@@ -3270,29 +3646,100 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
               </div>
             </div>
 
-            {resultType === "normal" && isKnockout && effectiveHomeScore === effectiveAwayScore && (
-              <div className="rounded-xl border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] p-2.5 text-center">
-                <div className="mb-1.5 text-[11px] font-semibold text-[var(--m-amber-text)]">
-                  淘汰赛打平 · 请核对点球大战比分
+            {isBlankZeroZero && (
+              <div className="flex items-start gap-2 rounded-xl border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] px-3 py-2 text-[11px] leading-relaxed text-[var(--m-amber-text)]">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  当前未启动计时且无任何比赛事件，确认本场以{" "}
+                  <strong className="font-mono">0 : 0</strong> 完赛吗？（若本场未开打请点「继续执裁」）
+                </span>
+              </div>
+            )}
+
+            {needsPenaltyShootout && (
+              <div className="rounded-xl border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] p-3 text-center">
+                <div className="text-[11px] font-semibold text-[var(--m-amber-text)]">
+                  淘汰赛平局须分胜负 · 点球大战决胜
                 </div>
-                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                  <input
-                    type="number"
-                    min={0}
-                    placeholder="点球"
-                    value={penaltyHome}
-                    onChange={(e) => setPenaltyHome(e.target.value)}
-                    className="ml-auto h-7 w-16 rounded border border-[var(--m-border)] bg-[var(--m-surface)] text-center font-mono text-[12.5px] font-bold"
-                  />
-                  <span className="font-mono text-[12px] font-bold">:</span>
-                  <input
-                    type="number"
-                    min={0}
-                    placeholder="点球"
-                    value={penaltyAway}
-                    onChange={(e) => setPenaltyAway(e.target.value)}
-                    className="mr-auto h-7 w-16 rounded border border-[var(--m-border)] bg-[var(--m-surface)] text-center font-mono text-[12.5px] font-bold"
-                  />
+                <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                  <div className="space-y-1">
+                    <div className="truncate text-[10.5px] font-semibold text-[var(--m-fg)]">
+                      {match.home}
+                    </div>
+                    <div className="flex items-center justify-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => stepPenalty(setPenaltyHome, -1)}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--m-border)] bg-[var(--m-surface)] text-[var(--m-fg)] active:bg-[var(--m-subtle)]"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="0"
+                        value={penaltyHome}
+                        onChange={(e) =>
+                          setPenaltyHome(e.target.value.replace(/\D/g, "").slice(0, 2))
+                        }
+                        className="h-7 w-10 rounded-lg border border-[var(--m-border)] bg-[var(--m-surface)] text-center font-mono text-[13px] font-bold"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => stepPenalty(setPenaltyHome, 1)}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--m-border)] bg-[var(--m-surface)] text-[var(--m-fg)] active:bg-[var(--m-subtle)]"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                  <span className="mt-4 font-mono text-[14px] font-bold text-[var(--m-fg)]">:</span>
+                  <div className="space-y-1">
+                    <div className="truncate text-[10.5px] font-semibold text-[var(--m-fg)]">
+                      {match.away}
+                    </div>
+                    <div className="flex items-center justify-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => stepPenalty(setPenaltyAway, -1)}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--m-border)] bg-[var(--m-surface)] text-[var(--m-fg)] active:bg-[var(--m-subtle)]"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="0"
+                        value={penaltyAway}
+                        onChange={(e) =>
+                          setPenaltyAway(e.target.value.replace(/\D/g, "").slice(0, 2))
+                        }
+                        className="h-7 w-10 rounded-lg border border-[var(--m-border)] bg-[var(--m-surface)] text-center font-mono text-[13px] font-bold"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => stepPenalty(setPenaltyAway, 1)}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--m-border)] bg-[var(--m-surface)] text-[var(--m-fg)] active:bg-[var(--m-subtle)]"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-2 text-[10.5px] font-medium">
+                  {penaltyWinnerName ? (
+                    <span className="text-[var(--m-brand-text)]">
+                      胜方：{penaltyWinnerName}（点球 {parsedPenHome}:{parsedPenAway} 晋级）
+                    </span>
+                  ) : penaltyTie ? (
+                    <span className="text-[var(--m-rose-text)]">
+                      点球大战必须决出胜负，不能打平
+                    </span>
+                  ) : (
+                    <span className="text-[var(--m-amber-text)]">
+                      仅录点球总比分决胜，不计入射手榜
+                    </span>
+                  )}
                 </div>
               </div>
             )}
@@ -3318,10 +3765,21 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
               <button
                 type="button"
                 data-hotspot="true"
+                disabled={penaltyIncomplete || (resultType === "normal" && !hasValidScore)}
                 onClick={handleConfirm}
-                className="rounded-xl bg-[var(--m-brand)] py-2.5 text-[12.5px] font-semibold text-[var(--m-brand-fg)]"
+                className="rounded-xl bg-[var(--m-brand)] px-2 py-2.5 text-[12px] font-semibold text-[var(--m-brand-fg)] transition-opacity disabled:cursor-not-allowed disabled:opacity-45"
               >
-                {exec.state === "FINISHED" ? "确认保存更正" : "确认完赛"}
+                {penaltyIncomplete
+                  ? "请填写点球分出胜负"
+                  : exec.state === "FINISHED"
+                    ? penaltyWinnerName
+                      ? `保存更正 · ${penaltyWinnerName} 晋级`
+                      : "确认保存更正"
+                    : penaltyWinnerName
+                      ? `确认完赛 · ${penaltyWinnerName} 晋级`
+                      : isBlankZeroZero
+                        ? "确认 0 : 0 完赛"
+                        : "确认完赛"}
               </button>
             </div>
           </div>
@@ -3362,43 +3820,42 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
           </div>
         </div>
       </MobileBottomSheet>
-      {/* 识图异常清单只读回看抽屉 */}
+      {/* 抽屉 10：首发人数低于最低开赛标准确认 */}
       <MobileBottomSheet
-        open={ocrNoticeSheetOpen}
-        onClose={() => setOcrNoticeSheetOpen(false)}
-        title={`本次识图未导入异常（${activeOcrNotices.length} 项）`}
+        open={Boolean(lowStartersConfirm)}
+        onClose={() => setLowStartersConfirm(null)}
+        title="人数低于最低开赛标准"
       >
-        <div className="space-y-2.5 text-[11.5px]">
-          {activeOcrNotices.map((item) => (
-            <div
-              key={item.id}
-              className="rounded-lg border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)]/70 px-3 py-2"
-            >
-              <div className="font-semibold text-[var(--m-amber-text)]">{item.title}</div>
-              <div className="mt-0.5 leading-relaxed text-[var(--m-fg-muted)]">{item.reason}</div>
+        {lowStartersConfirm && (
+          <div className="space-y-3 text-[12px]">
+            <div className="rounded-xl border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] p-3 leading-relaxed text-[var(--m-amber-text)]">
+              {lowStartersConfirm.warnings.join("，")}，低于本设项最低开赛人数（{minStartPlayers}{" "}
+              人）。若实际少打一人照常比赛，可点击继续。
             </div>
-          ))}
-          <div className="flex gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                setMobileOcrImportPayload(null);
-                setOcrNoticeSheetOpen(false);
-                toast.info("已清除本次识图异常提醒");
-              }}
-              className="flex-1 rounded-xl border border-[var(--m-border)] py-2 text-[12px] font-medium text-[var(--m-fg-muted)]"
-            >
-              我已全部补录
-            </button>
-            <button
-              type="button"
-              onClick={() => setOcrNoticeSheetOpen(false)}
-              className="flex-1 rounded-xl bg-[var(--m-brand)] py-2 text-[12px] font-semibold text-[var(--m-brand-fg)]"
-            >
-              返回继续补录
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditStartersSide(lowStartersConfirm.sideToEdit);
+                  setLowStartersConfirm(null);
+                }}
+                className="rounded-xl border border-[var(--m-border)] bg-[var(--m-subtle)] py-2.5 text-[12.5px] font-semibold text-[var(--m-fg)]"
+              >
+                去调整
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLowStartersConfirm(null);
+                  handleStartNextPeriod(true);
+                }}
+                className="rounded-xl bg-[var(--m-brand)] py-2.5 text-[12.5px] font-semibold text-[var(--m-brand-fg)]"
+              >
+                {phase === "pre" ? "仍要开赛" : "仍要开球"}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </MobileBottomSheet>
     </PhoneViewport>
   );

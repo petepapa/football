@@ -9,6 +9,7 @@ import {
   isMatchExecutable,
   isPersonalGoalEvent,
   isPlaceholderTeamName,
+  shouldCountMatchPersonalGoals,
   type MatchExecutionRecord,
   type PrototypeDiscipline,
 } from "@/lib/prototypeStore";
@@ -510,7 +511,7 @@ export function computeDisciplineAnalytics(
         tRow.fouls += 1;
       }
 
-      if (ev.player && isPersonalGoalEvent(ev) && rec.resultType !== "forfeit") {
+      if (ev.player && isPersonalGoalEvent(ev) && shouldCountMatchPersonalGoals(rec)) {
         const sKey = `${m.disciplineId}|${teamName}|${ev.player}`;
         const prev = scorerMap.get(sKey) ?? {
           key: sKey,
@@ -626,7 +627,7 @@ export function getTeamProfile(
       if (!ev.player) return;
       const ps = playerStatMap.get(ev.player);
       if (!ps) return;
-      if (isPersonalGoalEvent(ev) && rec.resultType !== "forfeit") ps.goals += 1;
+      if (isPersonalGoalEvent(ev) && shouldCountMatchPersonalGoals(rec)) ps.goals += 1;
       if (ev.type === "yellow") ps.yellow += 1;
       if (ev.type === "red") ps.red += 1;
     });

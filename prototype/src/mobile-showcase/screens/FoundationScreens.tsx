@@ -24,10 +24,12 @@ import { competition, season } from "@/lib/data";
 import { useDrawState } from "@/lib/drawStore";
 import {
   formatEventTime,
+  formatMatchDisplayName,
   formatMatchEventLabel,
   getMatchExecution,
   getMergedMatches,
   isMatchExecutable,
+  isMatchToFinish,
   submitMatchResult,
   toggleMatchCheckIn,
   usePrototypeState,
@@ -46,7 +48,6 @@ import {
 import { DataFoundationScreen, MatchBracketMobileScreen } from "./DataMobileScreen";
 import type { MobileScreenContext, MobileScreenDef } from "../types";
 import { MatchLiveMobileScreen } from "./MatchLiveMobileScreen";
-import { OcrReviewMobileScreen } from "./OcrReviewMobileScreen";
 
 /** F-01 首页：直连 PC prototypeStore 实时数据 */
 function HomeFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
@@ -392,7 +393,7 @@ function HomeFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
   );
 }
 
-type MatchCardStatus = "unscheduled" | "pending" | "finished";
+type MatchCardStatus = "unscheduled" | "pending" | "toFinish" | "finished";
 
 const MATCH_STATUS_STYLE: Record<
   MatchCardStatus,
@@ -405,6 +406,11 @@ const MATCH_STATUS_STYLE: Record<
   pending: {
     label: "录入",
     badgeCls: "bg-[var(--m-amber-soft)] text-[var(--m-amber-text)]",
+  },
+  toFinish: {
+    label: "待完赛",
+    badgeCls:
+      "border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] font-semibold text-[var(--m-amber-text)]",
   },
   finished: {
     label: "查看",
@@ -419,7 +425,7 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
 
   const [disciplineId, setDisciplineId] = React.useState<string>("all");
   const [showDisciplineSheet, setShowDisciplineSheet] = React.useState(false);
-  const [bucket, setBucket] = React.useState<"byDay" | "pending" | "finished">("byDay");
+  const [bucket, setBucket] = React.useState<"byDay" | "pending" | "toFinish" | "finished">("byDay");
   const [selectedDay, setSelectedDay] = React.useState<string>("all");
 
   const disciplineFullNameMap = React.useMemo(
@@ -427,7 +433,7 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
     [disciplines]
   );
 
-  // 读取真实合并数据（含抽签落位、排期调整、完赛比分）
+  // 读取真实合并数据（含抽签落位、排期调整、草稿录入中与完赛比分）
   const allRealMatches = getMergedMatches()
     .map((m) => ({ ...m, ...(assignments[m.id] ?? {}) }))
     .filter((m) => m.status !== "locked")
@@ -436,6 +442,8 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
       let status: MatchCardStatus = "pending";
       if (rec.state === "FINISHED") {
         status = "finished";
+      } else if (isMatchToFinish(rec)) {
+        status = "toFinish";
       } else if (!m.date || !m.time || !m.venue) {
         status = "unscheduled";
       }
@@ -456,6 +464,7 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
     (m) => m.cardStatus === "unscheduled"
   ).length;
   const pendingMatches = scopedMatches.filter((m) => m.cardStatus === "pending");
+  const toFinishMatches = scopedMatches.filter((m) => m.cardStatus === "toFinish");
   const finishedMatches = scopedMatches.filter((m) => m.cardStatus === "finished");
 
   const availableDays = Array.from(
@@ -471,6 +480,8 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
   const displayedMatches =
     bucket === "pending"
       ? pendingMatches
+      : bucket === "toFinish"
+      ? toFinishMatches
       : bucket === "finished"
       ? finishedMatches
       : selectedDay === "all"
@@ -533,8 +544,8 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
           )}
         </div>
 
-        {/* 分栏从左到右：按日场次 | 待录入 | 已完赛 */}
-        <div className="grid grid-cols-3 rounded-xl bg-[var(--m-subtle)] p-1 text-[11.5px] font-medium">
+        {/* 分栏从左到右：按日 | 待录入 | 待完赛 | 已完赛 */}
+        <div className="grid grid-cols-4 rounded-xl bg-[var(--m-subtle)] p-1 text-[10.5px] font-medium">
           <button
             type="button"
             onClick={() => setBucket("byDay")}
@@ -544,7 +555,7 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                 : "text-[var(--m-fg-muted)]"
             }`}
           >
-            按日场次
+            按日
           </button>
           <button
             type="button"
@@ -555,7 +566,18 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                 : "text-[var(--m-fg-muted)]"
             }`}
           >
-            待录入 ({pendingMatches.length})
+            待录入({pendingMatches.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setBucket("toFinish")}
+            className={`rounded-lg py-1.5 transition-colors ${
+              bucket === "toFinish"
+                ? "bg-[var(--m-elevated)] font-semibold text-[var(--m-fg)] shadow-sm"
+                : "text-[var(--m-fg-muted)]"
+            }`}
+          >
+            待完赛({toFinishMatches.length})
           </button>
           <button
             type="button"
@@ -566,7 +588,7 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                 : "text-[var(--m-fg-muted)]"
             }`}
           >
-            已完赛 ({finishedMatches.length})
+            已完赛({finishedMatches.length})
           </button>
         </div>
 
@@ -635,7 +657,7 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                       ctx.navigate("F-02D", "push");
                       return;
                     }
-                    if (m.cardStatus === "finished") {
+                    if (m.cardStatus === "finished" || m.cardStatus === "toFinish") {
                       setSelectedMobileMatchEntryMode("live");
                       ctx.navigate("F-05", "push");
                       return;
@@ -647,14 +669,9 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                   }`}
                 >
                   <div className="w-full truncate text-[10.5px] font-semibold text-[var(--m-brand-text)]">
-                    {[
-                      disciplineFullNameMap[m.disciplineId],
-                      m.stage,
-                      m.round && m.round !== m.stage ? m.round : "",
-                      `场${m.code}`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    {formatMatchDisplayName(m, {
+                      disciplineName: disciplineFullNameMap[m.disciplineId],
+                    })}
                   </div>
 
                   <div className="flex w-full items-center justify-between gap-2.5">
@@ -662,8 +679,14 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                       <div className="flex min-w-0 items-center gap-1.5 text-[13.5px] font-semibold text-[var(--m-fg)]">
                         <span className="truncate">{m.home}</span>
                         <TeamSideBadge side="home" matchId={m.id} size="xs" />
-                        <span className="shrink-0 font-mono text-[12.5px] text-[var(--m-brand-text)]">
-                          {m.cardStatus === "finished"
+                        <span
+                          className={`shrink-0 font-mono text-[12.5px] ${
+                            m.cardStatus === "toFinish"
+                              ? "text-[var(--m-amber-text)]"
+                              : "text-[var(--m-brand-text)]"
+                          }`}
+                        >
+                          {m.cardStatus === "finished" || m.cardStatus === "toFinish"
                             ? `${m.homeScore ?? 0} : ${m.awayScore ?? 0}`
                             : "vs"}
                         </span>
@@ -678,7 +701,7 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                     <div className="flex shrink-0 items-center gap-1.5">
                       {!executable && m.cardStatus !== "unscheduled" ? (
                         <span className="inline-flex min-w-[44px] items-center justify-center rounded-full border border-[var(--m-border)] bg-[var(--m-subtle)] px-2 py-0.5 text-[10px] font-medium text-[var(--m-fg-muted)]">
-                          对阵
+                          赛况
                         </span>
                       ) : (
                         <span
@@ -781,6 +804,13 @@ function MatchEntryHubScreen({ ctx }: { ctx: MobileScreenContext }) {
   const periods = discipline?.rules.matchDuration.periods ?? 2;
   const periodMinutes = discipline?.rules.matchDuration.periodMinutes ?? 15;
 
+  const handleStartOcrImport = () => {
+    if (!match) return;
+    setSelectedMobileMatchId(match.id);
+    setSelectedMobileMatchEntryMode("ocr");
+    ctx.navigate("F-05", "push");
+  };
+
   return (
     <PhoneViewport
       platform="app"
@@ -817,7 +847,9 @@ function MatchEntryHubScreen({ ctx }: { ctx: MobileScreenContext }) {
           <div className="rounded-2xl border border-[var(--m-border)] bg-[var(--m-surface)] p-3.5 shadow-2xs">
             <div className="flex items-center justify-between gap-2 text-[10.5px]">
               <span className="truncate font-semibold text-[var(--m-brand-text)]">
-                {discipline?.name ?? match.disciplineId} · 场{match.code}
+                {formatMatchDisplayName(match, {
+                  disciplineName: discipline?.name ?? match.disciplineId,
+                })}
               </span>
               <span
                 className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
@@ -886,11 +918,7 @@ function MatchEntryHubScreen({ ctx }: { ctx: MobileScreenContext }) {
               <button
                 type="button"
                 data-hotspot="true"
-                onClick={() => {
-                  setSelectedMobileMatchId(match.id);
-                  setSelectedMobileMatchEntryMode("ocr");
-                  ctx.navigate("F-05B", "push");
-                }}
+                onClick={handleStartOcrImport}
                 className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--m-border)] bg-[var(--m-surface)] p-4 text-left transition-colors active:bg-[var(--m-subtle)]"
               >
                 <div className="flex items-start gap-3">
@@ -946,11 +974,7 @@ function MatchEntryHubScreen({ ctx }: { ctx: MobileScreenContext }) {
               <button
                 type="button"
                 data-hotspot="true"
-                onClick={() => {
-                  setSelectedMobileMatchId(match.id);
-                  setSelectedMobileMatchEntryMode("ocr");
-                  ctx.navigate("F-05B", "push");
-                }}
+                onClick={handleStartOcrImport}
                 className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--m-border)] bg-[var(--m-surface)] p-4 text-left transition-colors active:bg-[var(--m-subtle)]"
               >
                 <div className="flex items-start gap-3">
@@ -1274,7 +1298,7 @@ function SubpageDemoScreen({ ctx }: { ctx: MobileScreenContext }) {
           <div className="rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] p-3.5">
             <div className="flex items-center justify-between text-[10.5px] text-[var(--m-fg-muted)]">
               <span className="truncate font-semibold text-[var(--m-brand-text)]">
-                {disciplineName} · {match.round} 场{match.code}
+                {formatMatchDisplayName(match, { disciplineName })}
               </span>
               <span className="shrink-0">
                 {match.date ? `${match.date} ${match.time}` : "未排期"}
@@ -1475,6 +1499,7 @@ export const foundationScreens: MobileScreenDef[] = [
       ],
       edgeCases: [
         "多设项进度各自独立计算，互不阻塞。",
+        "12.11 短期版本口径：移动端首页保证 4 项统计数字准确即可，「参赛球队」和「表彰」两个卡片点击跳转入口暂不做。",
       ],
     },
   },
@@ -1491,8 +1516,8 @@ export const foundationScreens: MobileScreenDef[] = [
       pcCounterpart: "比赛与赛果（MatchResultsPage.tsx）",
       mobileOptimization: [
         "顶部用「下拉触发 + 底部抽屉」完整兼容长设项名称；分栏顺序为「按日场次 | 待录入 | 已完赛」。",
-        "日期条采用「上行周几 + 下行日期」双行卡片；列表卡片左设项右时间场地、左对阵右 2 字精简状态按钮（待录入「录入」、待排期「排期」、已完赛「查看」、未落位占位「对阵」）与箭头同线对齐。",
-        "点击「对阵」直接向左滑入该设项的独立对阵图二级页（F-02D），零中间弹窗与分支判断，看完点左上角 ‹ 无损回到列表原位置。",
+        "日期条采用「上行周几 + 下行日期」双行卡片；列表卡片左设项右时间场地、左对阵右 2 字精简状态按钮（待录入「录入」、待排期「排期」、已完赛「查看」、未落位占位「赛况」）与箭头同线对齐。",
+        "点击「赛况」直接向左滑入该设项的独立对阵图二级页（F-02D），零中间弹窗与分支判断，看完点左上角 ‹ 无损回到列表原位置。",
       ],
       phaseEvolution: [
         "初始同步 PC 端数据：2 场五年级半决赛为「待排期」（m19/m20）、4 场已完赛（m13/m14/m15/m1），其余为「待录入」。",
@@ -1530,7 +1555,7 @@ export const foundationScreens: MobileScreenDef[] = [
           targetLabel: "F-05 只读战报 / 更正",
         },
         {
-          trigger: "点击「对阵」占位卡片",
+          trigger: "点击「赛况」占位卡片",
           action: "直接带着该设项向左滑入「对阵图」二级页（树图/轮次切换），点左上角 ‹ 返回比赛列表",
           transition: "push",
           targetScreenId: "F-02D",
@@ -1538,10 +1563,12 @@ export const foundationScreens: MobileScreenDef[] = [
         },
       ],
       dataRules: [
-        "列表数据由 getMergedMatches() 与 getMatchExecution() 实时计算，手机端操作完 PC 端立即同步。",
+        "列表数据由 getMergedMatches() 与 getMatchExecution() 实时计算，遵循「三态展示（未开始 / 录入中 / 已完赛）、两态结算（仅已完赛计入榜单与晋级）」，手机端操作完 PC 端立即同步。",
+        "比赛名称全端统一为「设项名 · 阶段名 · [小组] · 轮次 · 场N」（设项内递增编号），避免跨设项重排打乱纸质记录单编号。",
       ],
       edgeCases: [
         "全部排完后，「待排期 N ›」自动隐藏。",
+        "处于「录入中」的场次继续录入时不再提供 OCR 拍照入口，须先「清空重录」恢复待录入状态后再重扫。",
       ],
     },
   },
@@ -1581,8 +1608,9 @@ export const foundationScreens: MobileScreenDef[] = [
         },
       ],
       dataRules: [
-        "积分榜按设项 rules.pointsRule 计算，排序依次为积分、净胜球、进球数。",
-        "射手榜遵循零值隐藏且过滤弃权比分；红黄牌停赛按设项 suspensionRule（如 3 黄停 1 场 / 1 红停 1 场）实时标红预警。",
+        "顶部固定 3 栏：「赛况」按阶段切换并严格匹配该阶段真实赛制（淘汰展对阵树、循环展积分榜），「球员榜（射手/MVP）」与「统计（停赛红黄牌/球队榜）」按全设项汇总并隐藏阶段条。",
+        "积分榜按设项 rules.pointsRule 计算，左侧绿条严禁写死第 1 行（积分榜按 rank <= 晋级数、射手/MVP 按 rank === 1 并列全亮）。",
+        "射手榜不含乌龙与点球大战，MVP 按累计次数降序严格并列（不用场均）；停赛规则默认 2 黄停 1 场 / 1 红停 1 场（两黄变一红去除 2 黄只计 1 红，一黄一红均计），下场完赛自动核销，彻底移除「差 1 黄停赛」标签且 APP 不暴露放行次数。",
       ],
       edgeCases: [
         "未开打的后续循环阶段或待落位淘汰对阵明确显示待落位来源，避免空表误导。",
@@ -1622,17 +1650,17 @@ export const foundationScreens: MobileScreenDef[] = [
     flowId: "flow-schedule-score",
     platform: "app",
     title: "设项对阵图",
-    shortDesc: "点击「对阵」卡片直达 · 复用树图与轮次列表查看签位与晋级关系",
+    shortDesc: "点击「赛况」卡片直达 · 复用树图与轮次列表查看签位与晋级关系",
     render: (ctx) => <MatchBracketMobileScreen ctx={ctx} />,
     spec: {
-      goal: "承载从比赛列表点击待落位（对阵）卡片后的轻量浏览页：直接展示当前设项的淘汰赛树图与轮次对阵，不写繁琐弹窗分支、不跳走底部 Tab。",
+      goal: "承载从比赛列表点击待落位（赛况）卡片后的轻量浏览页：直接展示当前设项的淘汰赛树图与轮次对阵，不写繁琐弹窗分支、不跳走底部 Tab。",
       pcCounterpart: "淘汰赛对阵图（BracketPage.tsx）",
       mobileOptimization: [
         "100% 复用「数据」模块的对阵树图与轮次列表组件，无论是未抽签的签位占位还是等待上游晋级，都能在树图里一目了然。",
         "保留顶部二级返回，看完点左上角 ‹ 秒回比赛列表原位置；对阵图内点击已落位场次也可直接去录入或查看战报。",
       ],
       phaseEvolution: ["待抽签阶段带「待抽签」标牌并提示在 PC 端落位；落位后自动解锁节点点击。"],
-      entryAndCarrier: ["由 F-02 比赛列表点击任意「对阵」占位卡片直接推入。"],
+      entryAndCarrier: ["由 F-02 比赛列表点击任意「赛况」占位卡片直接推入。"],
       interactions: [
         {
           trigger: "点击树图或轮次中的已落位比赛",
@@ -1684,69 +1712,18 @@ export const foundationScreens: MobileScreenDef[] = [
         },
         {
           trigger: "点击「拍照识别录入」卡片",
-          action: "拍照识别后：无异常直达 F-05（顶部自动淡出浮层提示）；有需核对项时进入 F-05B 拍照识别核对页",
-          transition: "push",
-          targetScreenId: "F-05B",
-          targetLabel: "F-05B 拍照识别核对",
-        },
-      ],
-      dataRules: [
-        "通过 selectedMobileMatchId 读取当前比赛，并写入 selectedMobileMatchEntryMode 驱动 F-05B / F-05 初始模式。",
-      ],
-      edgeCases: [
-        "未落位占位场次（TBC）展示上游未落位阻断说明并返回列表。",
-      ],
-    },
-  },
-  {
-    id: "F-05B",
-    code: "F-05B",
-    flowId: "flow-schedule-score",
-    platform: "app",
-    title: "拍照识别核对",
-    shortDesc: "无异常直通 · 有异常白话告知（多勾首发/漏填/对不上）+ 轻量查看原图 + 重拍/导入去补录",
-    render: (ctx) => <OcrReviewMobileScreen ctx={ctx} />,
-    spec: {
-      goal: "作为拍照识图与 F-05 现场记录页之间的安全缓冲页：不改变 F-05 原有操作逻辑，仅将 100% 明确合法的数据导入；有需核对项时用体育老师/裁判易懂的白话集中告知，并支持选择「重新拍照」或「导入并去补录」。",
-      pcCounterpart: "纸质《比赛记录单》A4 双页 PDF（OCR/OMR 回传）",
-      mobileOptimization: [
-        "无异常直通：识别全部准确且比分与进球一致时，自动跳过本页直达 F-05，并以顶部自动淡出浮层提示导入成功。",
-        "无大缩略图占屏：首屏聚焦「识别摘要 + 需手动核对清单」，右上角仅保留轻量「查看原图」按钮，需要对照纸面或排查拍糊时一键放大。",
-        "疑似拍糊智能降级：未识别/异常项 ≥ 5 处时自动提示反光或模糊，并将底部主按钮权重切给「重新拍照」。",
-      ],
-      phaseEvolution: [
-        "仅在拍照识别存在需核对项（多勾首发自动放回替补 / 漏填或同行两号未导入 / 比分与进球对不上）时呈现；点击「导入并去补录」后仅灌入合法数据进入 F-05，并在 F-05 顶部保留轻量清单重开入口。",
-      ],
-      entryAndCarrier: [
-        "由 F-05A 点击「拍照识别录入 / 重拍记录单核对」且存在需核对项时自动进入。",
-      ],
-      interactions: [
-        {
-          trigger: "点击「重新拍照」",
-          action: "放弃本次识别草稿并返回 F-05A 重新拍摄，不污染比赛数据",
-          transition: "pop",
-          targetScreenId: "F-05A",
-          targetLabel: "F-05A 比赛录入入口",
-        },
-        {
-          trigger: "点击「导入并去补录」",
-          action: "仅将合法数据写入 F-05，顶部自动淡出浮层提示成功，并保留核对清单重开入口",
+          action: "拍照识别后直接导入数据进入 F-05 现场录入页，顶部提示识别成功并引导核对完赛",
           transition: "push",
           targetScreenId: "F-05",
           targetLabel: "F-05 现场执裁录分",
         },
-        {
-          trigger: "点击右上角「查看原图」",
-          action: "弹出轻量原图全览抽屉，便于核对是否拍糊或不在手边的纸质单",
-          transition: "modal",
-          targetLabel: "底部抽屉：记录单原图",
-        },
       ],
       dataRules: [
-        "首发超出赛制人数时按「置信度优先、其次球衣号升序」保留前 N 人，多余放入替补；同行写两号、同时勾多项、缺上场号或不在花名册等问题行一律跳过不导入。",
+        "通过 selectedMobileMatchId 读取当前比赛，并写入 selectedMobileMatchEntryMode='ocr' 直达 F-05；仅待录入态提供 OCR 入口（录入中须先清空回退）。",
+        "服务端按清洗规则分离出 100% 合法的 validData 直通导入 F-05（首发超额按置信度优先截断，问题行跳过不污染现场记录）；原图随赛果永久归档。",
       ],
       edgeCases: [
-        "无异常场景在生产环境自动跳过本页；原型顶部提供三分支切换条方便评审体验。",
+        "未落位占位场次（TBC）展示上游未落位阻断说明并返回列表。",
       ],
     },
   },
@@ -1822,11 +1799,13 @@ export const foundationScreens: MobileScreenDef[] = [
         },
       ],
       dataRules: [
-        "事件写入 exact 分:秒（minute + second）与所属场节（period），统一遵循国际惯例全场累计时间（如下半场 12:00–24:00）；时间选填，秒可编辑且默认 00（只填分则记为 MM:00），极简防错底线校验（分 0–150、秒 00–59）；同场第 2 张黄牌自动追加「两黄变一红」。",
+        "事件写入 exact 分:秒（minute + second）与所属场节（period），全端统一采用「场节 + 本节时间」（每节从 00:00 开始，如「下半场 04:23」；仅内部算出场时长时按前序节次累加）。时间选填，秒可编辑且默认 00（只填分记为 MM:00），分 0–150、秒 00–59。",
+        "事件与阵容边界：无需「任意球未进」，任意球只统计直接破门「任意球进」；APP 场上最少必须保留 1 名球员防止全员换下无法开赛；赛果更正允许修改首发；单场两黄变一红只计 1 红，一黄一红则黄红均计；红牌入「已罚下」若有准确时间仅允许罚下前补录非红黄牌事件、若无时间则全场可补录非红黄牌事件。",
         "归零保护：若 events.length > 0，点全部归零会关闭调时抽屉并弹确认框，确认后仅重置计时器为未开赛 00:00，不清空已录入事件。",
       ],
       edgeCases: [
-        "淘汰赛常规打平须在终场核对抽屉（或顶部面板）填写点球大战比分；若设项选「直接点球」或循环赛，均不出现加时节次；选主/客「弃权判负」自动按设项规则预设 3:0。",
+        "空白默认 0:0 点完赛弹出二次确认（启动过计时或有任意事件直接放行）；淘汰赛禁止平局完赛，点球大战只填总比分且只拦截平局，不计入射手榜；12.11 版本下一轮/下一阶段已落位暂禁改分更正。",
+        "弃权场次完整保留全部已录及补录的真实个人事件（不锁定花名册），系统自动按弃权规则兜底官方裁定比分（开启保留大比分且胜方净胜 > 3 球保留实际比分，其余一律兜底 0:3/3:0）。",
         "当某节运行超过单节规定时长（常规 periodMinutes / 加时 extraPeriodMinutes），视作含伤停补时继续走表并在计时条下方给出温馨提示，不强制锁死计时。",
         "对阵未落位占位场次（TBC）进入时展示拦截说明卡片，阻止误录。",
       ],

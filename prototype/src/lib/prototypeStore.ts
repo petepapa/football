@@ -183,11 +183,11 @@ export function formatMatchEventLabel(ev: MatchEventItem): string {
     case "goal":
       return "进球";
     case "shot_miss":
-      return "射门未进";
+      return "射偏/被扑";
     case "own_goal":
       return "乌龙球";
     case "free_kick_goal":
-      return "任意球进";
+      return "任意球直接破门";
     case "penalty_goal":
       return "点球进";
     case "penalty_miss":
@@ -393,12 +393,16 @@ export function getMatchPeriodOptions(
   return [...base, ...extra];
 }
 
+export type ForfeitScoreMode = "default_penalty" | "keep_actual";
+
 export interface MatchExecutionRecord {
   state: "NOT_STARTED" | "FINISHED";
   checkedIn: boolean;
   resultType: "normal" | "forfeit";
   /** 弃权方（仅 resultType === "forfeit" 时有意义） */
   forfeitSide?: "home" | "away";
+  /** 弃权判罚口径：改判默认罚分（0:3）vs 保留更大实际比分（如 0:4） */
+  forfeitScoreMode?: ForfeitScoreMode;
   /** 主客队球衣/分队背心颜色（默认主红客蓝） */
   homeJersey?: JerseyColorKey;
   awayJersey?: JerseyColorKey;
@@ -968,6 +972,24 @@ let state: PrototypeState = {
         { time: "12-02 17:29", who: "李裁判", text: "提交赛果 1 : 1（三6 5号累计 2 黄触发停赛预警）" },
       ],
     },
+    m38: {
+      state: "NOT_STARTED",
+      checkedIn: false,
+      resultType: "normal",
+      homeJersey: "red",
+      awayJersey: "blue",
+      homeStarters: seedStarters("d1", "三5", [1, 3, 5, 7, 9]),
+      awayStarters: seedStarters("d1", "三8", [1, 3, 4, 6, 7]),
+      homeScore: 1,
+      awayScore: 1,
+      events: [
+        { id: "ev-38-1", period: "上半场", minute: 4, second: 20, team: "home", player: seedPlayer("d1", "三5", 7), type: "goal" },
+        { id: "ev-38-2", period: "上半场", minute: 9, second: 10, team: "away", player: seedPlayer("d1", "三8", 7), type: "goal" },
+      ],
+      logs: [
+        { time: "12-03 17:02", who: "张裁判", text: "现场实时录入中（上半场 1 : 1，待确认完赛）" },
+      ],
+    },
 
     /* ========= d2 四年级混合五人制（全设项 9 场全完赛 · 含点球大战/乌龙球/跨阶段黄牌清零/完整冠亚季殿） ========= */
     m1: {
@@ -1149,54 +1171,8 @@ let state: PrototypeState = {
         { time: "11-30 12:08", who: "李裁判", text: "提交半决赛赛果 1 : 2，四1 晋级决赛" },
       ],
     },
-    m29: {
-      state: "FINISHED",
-      checkedIn: true,
-      resultType: "normal",
-      homeJersey: "red",
-      awayJersey: "blue",
-      homeStarters: seedStarters("d2", "四7", [1, 3, 4, 5, 8]),
-      awayStarters: seedStarters("d2", "四4", [1, 2, 4, 5, 7]),
-      homeScore: 1,
-      awayScore: 2,
-      mvp: seedMvp("d2", "四4", 5),
-      events: [
-        { id: "ev-29-1", period: "上半场", minute: 7, team: "away", player: seedPlayer("d2", "四4", 7), type: "goal" },
-        { id: "ev-29-2", period: "下半场", minute: 3, team: "home", player: seedPlayer("d2", "四7", 5), type: "goal" },
-        { id: "ev-29-3", period: "下半场", minute: 8, team: "away", player: seedPlayer("d2", "四4", 7), type: "goal" },
-      ],
-      submittedBy: "李裁判",
-      submittedAt: "12-04 12:04",
-      sheetImageNote: "记录单原图已归档",
-      logs: [
-        { time: "12-04 12:04", who: "李裁判", text: "提交季军赛赛果 1 : 2，四4 获得季军，四7 获得殿军" },
-      ],
-    },
-    m28: {
-      state: "FINISHED",
-      checkedIn: true,
-      resultType: "normal",
-      homeJersey: "red",
-      awayJersey: "blue",
-      homeStarters: seedStarters("d2", "四9", [1, 2, 4, 5, 7]),
-      awayStarters: seedStarters("d2", "四1", [1, 2, 3, 4, 7]),
-      homeScore: 2,
-      awayScore: 1,
-      mvp: seedMvp("d2", "四9", 4),
-      events: [
-        { id: "ev-28-1", period: "上半场", minute: 6, team: "home", player: seedPlayer("d2", "四9", 7), type: "goal" },
-        { id: "ev-28-2", period: "下半场", minute: 2, team: "away", player: seedPlayer("d2", "四1", 7), type: "goal" },
-        { id: "ev-28-3", period: "下半场", minute: 10, team: "home", player: seedPlayer("d2", "四9", 4), type: "goal" },
-      ],
-      submittedBy: "张裁判",
-      submittedAt: "12-04 12:12",
-      sheetImageNote: "记录单原图已归档",
-      logs: [
-        { time: "12-04 12:12", who: "张裁判", text: "提交决赛赛果 2 : 1，四9 夺得四年级组冠军" },
-      ],
-    },
 
-    /* ========= d3 五年级混合五人制（1/4决赛 首轮全完赛 · 不录射偏/角球/犯规以验证零值过程列隐藏 · 半决赛已落位待打） ========= */
+    /* ========= d3 五年级混合五人制（1/4决赛 首轮已完赛2场、保留 场4 m12 待录入体验淘汰赛录分/点球大战 · 半决赛已落位待打） ========= */
     m9: {
       state: "FINISHED",
       checkedIn: true,
@@ -1246,30 +1222,6 @@ let state: PrototypeState = {
       sheetImageNote: "记录单原图已归档",
       logs: [
         { time: "11-26 17:32", who: "李裁判", text: "提交赛果 3 : 2（五1 2号两黄变一红触发半决赛停赛预警），五1 晋级半决赛" },
-      ],
-    },
-    m12: {
-      state: "FINISHED",
-      checkedIn: true,
-      resultType: "normal",
-      homeJersey: "red",
-      awayJersey: "blue",
-      homeStarters: seedStarters("d3", "五5", [1, 2, 4, 5, 7]),
-      awayStarters: seedStarters("d3", "五4", [1, 3, 4, 5, 8]),
-      homeScore: 1,
-      awayScore: 1,
-      penaltyHome: 4,
-      penaltyAway: 3,
-      mvp: seedMvp("d3", "五5", 1),
-      events: [
-        { id: "ev-12-1", period: "上半场", minute: 9, team: "home", player: seedPlayer("d3", "五5", 7), type: "goal" },
-        { id: "ev-12-2", period: "下半场", minute: 6, team: "away", player: seedPlayer("d3", "五4", 5), type: "goal" },
-      ],
-      submittedBy: "张裁判",
-      submittedAt: "11-26 17:35",
-      sheetImageNote: "记录单原图已归档",
-      logs: [
-        { time: "11-26 17:35", who: "张裁判", text: "提交赛果 1 : 1（点球 4 : 3），五5 晋级半决赛" },
       ],
     },
   },
@@ -1665,6 +1617,123 @@ export function isMatchLockedForSchedule(matchId: string): boolean {
   return rec.state === "FINISHED" || rec.checkedIn;
 }
 
+/**
+ * 全端统一比赛名称格式：设项名 · 阶段名 · [小组] · 轮次 · 场N
+ * 自动跳过空值与相邻重复段（如 round === stage 时不重复）。
+ */
+export function formatMatchDisplayName(
+  match: Pick<MatchItem, "disciplineId" | "stage" | "group" | "round" | "code">,
+  options?: {
+    disciplineName?: string;
+    includeDiscipline?: boolean;
+    stageLabel?: string;
+  }
+): string {
+  const includeDiscipline = options?.includeDiscipline ?? true;
+  const resolvedDiscipline = includeDiscipline
+    ? options?.disciplineName ??
+      state.disciplines.find((d) => d.id === match.disciplineId)?.name ??
+      match.disciplineId
+    : undefined;
+  const stagePart = options?.stageLabel ?? match.stage;
+  const rawParts = [
+    resolvedDiscipline,
+    stagePart,
+    match.group,
+    match.round,
+    `场${match.code}`,
+  ];
+  const parts: string[] = [];
+  for (const raw of rawParts) {
+    const val = raw?.trim();
+    if (!val) continue;
+    // 相邻重复（如 stage === round）或 stageLabel 已包含括号格式与 round 重复时跳过
+    if (parts.length > 0) {
+      const prev = parts[parts.length - 1];
+      if (prev === val || (prev === stagePart && val === match.stage)) continue;
+    }
+    parts.push(val);
+  }
+  return parts.join(" · ");
+}
+
+/**
+ * 全保留口径：已完赛场次中真实录入在 events 的个人进球均保留计入射手榜；
+ * 赛前弃权因 events 为空自然计 0 球，系统判罚出的 0:3 不生成个人事件，不会误加到任何球员头上。
+ */
+export function shouldCountMatchPersonalGoals(
+  _rec: Pick<MatchExecutionRecord, "resultType" | "forfeitScoreMode">
+): boolean {
+  return true;
+}
+
+export interface FifaForfeitEvaluation {
+  mode: ForfeitScoreMode;
+  homeScore: number;
+  awayScore: number;
+  scoreReason: string;
+  statsNote: string;
+}
+
+/**
+ * FIFA《纪律准则》第 14 条弃权判罚计算（方案 A）：
+ * 仅当启用「实际分差更大以实际为准」、已有实际比赛进程，且未弃权方净胜球严格大于默认罚分差（如 > 3）时，保留实际比分；
+ * 否则（未开赛、净胜 ≤ 3 如 2:3、或弃权方领先如 2:1）一律按设项罚分（默认 0:3）判负。
+ */
+export function evaluateFifaForfeit(params: {
+  forfeitSide: "home" | "away";
+  actualHome: number;
+  actualAway: number;
+  hasActualProgress: boolean;
+  rule?: DisciplineRules["forfeitRule"];
+}): FifaForfeitEvaluation {
+  const defaultWinner = params.rule?.winnerScore ?? 3;
+  const defaultLoser = params.rule?.loserScore ?? 0;
+  const defaultGD = Math.max(1, defaultWinner - defaultLoser);
+  const keepLarger = params.rule?.keepLargerActual ?? true;
+  const actualWinnerGD =
+    params.forfeitSide === "home"
+      ? params.actualAway - params.actualHome
+      : params.actualHome - params.actualAway;
+
+  const keepActual =
+    keepLarger && params.hasActualProgress && actualWinnerGD > defaultGD;
+
+  const homeScore = keepActual
+    ? params.actualHome
+    : params.forfeitSide === "home"
+      ? defaultLoser
+      : defaultWinner;
+  const awayScore = keepActual
+    ? params.actualAway
+    : params.forfeitSide === "away"
+      ? defaultLoser
+      : defaultWinner;
+
+  let scoreReason: string;
+  if (keepActual) {
+    scoreReason = `保留实际比分 ${homeScore}:${awayScore}（分差已超 ${defaultGD} 球）`;
+  } else if (!params.hasActualProgress) {
+    scoreReason = `按弃权规则直接判 ${homeScore}:${awayScore}`;
+  } else if (actualWinnerGD <= 0) {
+    scoreReason = `原比分 ${params.actualHome}:${params.actualAway} 作废，改判 ${homeScore}:${awayScore}`;
+  } else {
+    scoreReason = `原比分 ${params.actualHome}:${params.actualAway}（分差不足），改判 ${homeScore}:${awayScore}`;
+  }
+
+  const statsNote = params.hasActualProgress
+    ? "红黄牌与已录进球均保留统计"
+    : "判罚球不计入射手榜";
+
+  return {
+    mode: keepActual ? "keep_actual" : "default_penalty",
+    homeScore,
+    awayScore,
+    scoreReason,
+    statsNote,
+  };
+}
+
 export function getMatchWinnerLoser(
   m: MatchItem,
   rec: MatchExecutionRecord
@@ -1865,6 +1934,53 @@ export function getMatchExecution(matchId: string): MatchExecutionRecord {
   return state.matchRecords[matchId] ?? DEFAULT_MATCH_EXECUTION;
 }
 
+/** 判断场次是否处于「待完赛」状态（已开赛/已录入草稿数据，尚未点击确认完赛） */
+export function isMatchToFinish(rec: MatchExecutionRecord): boolean {
+  if (rec.state === "FINISHED") return false;
+  return (
+    rec.events.length > 0 ||
+    rec.homeScore !== undefined ||
+    rec.awayScore !== undefined ||
+    rec.resultType === "forfeit" ||
+    Boolean(rec.mvp)
+  );
+}
+
+/** 未完赛前实时保存场次草稿（驱动「待完赛」分栏，不影响积分/射手榜） */
+export function saveMatchDraft(
+  matchId: string,
+  payload: Partial<
+    Pick<
+      MatchExecutionRecord,
+      | "homeScore"
+      | "awayScore"
+      | "resultType"
+      | "forfeitSide"
+      | "events"
+      | "mvp"
+      | "homeStarters"
+      | "awayStarters"
+      | "penaltyHome"
+      | "penaltyAway"
+    >
+  >
+) {
+  const prev = getMatchExecution(matchId);
+  if (prev.state === "FINISHED") return;
+  state = {
+    ...state,
+    matchRecords: {
+      ...state.matchRecords,
+      [matchId]: {
+        ...prev,
+        ...payload,
+        state: "NOT_STARTED",
+      },
+    },
+  };
+  emit();
+}
+
 export function updateMatchJerseys(
   matchId: string,
   homeJersey: JerseyColorKey,
@@ -1928,11 +2044,23 @@ export function toggleMatchCheckIn(matchId: string, checkedIn: boolean) {
   emit();
 }
 
+function findFinishedDownstreamMatch(target: MatchItem): MatchItem | undefined {
+  const refPrefix = `场${target.code}`;
+  return initialMatches.find(
+    (m) =>
+      m.disciplineId === target.disciplineId &&
+      m.id !== target.id &&
+      (m.home.includes(refPrefix) || m.away.includes(refPrefix)) &&
+      getMatchExecution(m.id).state === "FINISHED"
+  );
+}
+
 export function submitMatchResult(
   matchId: string,
   payload: {
     resultType: "normal" | "forfeit";
     forfeitSide?: "home" | "away";
+    forfeitScoreMode?: ForfeitScoreMode;
     homeJersey?: JerseyColorKey;
     awayJersey?: JerseyColorKey;
     homeStarters?: string[];
@@ -1946,7 +2074,7 @@ export function submitMatchResult(
     sheetImageNote?: string;
     reason?: string;
   }
-) {
+): { ok: boolean; error?: string } {
   const prev = getMatchExecution(matchId);
   if (
     !Number.isFinite(payload.homeScore) ||
@@ -1954,8 +2082,54 @@ export function submitMatchResult(
     payload.homeScore < 0 ||
     payload.awayScore < 0
   ) {
-    return;
+    return { ok: false, error: "比分无效，请输入非负整数" };
   }
+  const target = getMergedMatches().find((m) => m.id === matchId);
+  const nextRecord: MatchExecutionRecord = {
+    ...prev,
+    state: "FINISHED",
+    resultType: payload.resultType,
+    forfeitSide: payload.resultType === "forfeit" ? payload.forfeitSide : undefined,
+    forfeitScoreMode:
+      payload.resultType === "forfeit"
+        ? payload.forfeitScoreMode ?? "default_penalty"
+        : undefined,
+    homeJersey: payload.homeJersey ?? prev.homeJersey ?? "red",
+    awayJersey: payload.awayJersey ?? prev.awayJersey ?? "blue",
+    homeStarters: payload.homeStarters ?? prev.homeStarters,
+    awayStarters: payload.awayStarters ?? prev.awayStarters,
+    homeScore: payload.homeScore,
+    awayScore: payload.awayScore,
+    penaltyHome: payload.penaltyHome,
+    penaltyAway: payload.penaltyAway,
+    mvp: payload.mvp,
+    events: payload.events,
+    submittedBy: "王老师（管理员）",
+    submittedAt: nowLabel(),
+    sheetImageNote: payload.sheetImageNote ?? prev.sheetImageNote ?? "记录单原图已归档",
+    logs: prev.logs,
+  };
+
+  if (prev.state === "FINISHED" && target) {
+    if (state.closedDisciplineIds.includes(target.disciplineId)) {
+      return { ok: false, error: "该设项已结项封榜，禁止修改已完赛成绩" };
+    }
+    const prevOutcome = getMatchWinnerLoser(target, prev);
+    const nextOutcome = getMatchWinnerLoser(target, nextRecord);
+    if (
+      prevOutcome.winner !== nextOutcome.winner ||
+      prevOutcome.loser !== nextOutcome.loser
+    ) {
+      const finishedDownstream = findFinishedDownstreamMatch(target);
+      if (finishedDownstream) {
+        return {
+          ok: false,
+          error: `修改胜负结果与下游已完赛场次（场${finishedDownstream.code}）晋级关系矛盾，请先处理下游场次`,
+        };
+      }
+    }
+  }
+
   const time = nowLabel();
   const wasFinished = prev.state === "FINISHED";
   const penText =
@@ -1973,33 +2147,18 @@ export function submitMatchResult(
       }`
     : `确认提交赛果 ${scoreText}${typeTag}，比赛转为已完赛`;
 
+  nextRecord.submittedAt = time;
+  nextRecord.logs = [{ time, who: "王老师（管理员）", text: logText }, ...prev.logs];
+
   state = {
     ...state,
     matchRecords: {
       ...state.matchRecords,
-      [matchId]: {
-        ...prev,
-        state: "FINISHED",
-        resultType: payload.resultType,
-        forfeitSide: payload.resultType === "forfeit" ? payload.forfeitSide : undefined,
-        homeJersey: payload.homeJersey ?? prev.homeJersey ?? "red",
-        awayJersey: payload.awayJersey ?? prev.awayJersey ?? "blue",
-        homeStarters: payload.homeStarters ?? prev.homeStarters,
-        awayStarters: payload.awayStarters ?? prev.awayStarters,
-        homeScore: payload.homeScore,
-        awayScore: payload.awayScore,
-        penaltyHome: payload.penaltyHome,
-        penaltyAway: payload.penaltyAway,
-        mvp: payload.mvp,
-        events: payload.resultType === "forfeit" ? [] : payload.events,
-        submittedBy: "王老师（管理员）",
-        submittedAt: time,
-        sheetImageNote: payload.sheetImageNote ?? prev.sheetImageNote ?? "记录单原图已归档",
-        logs: [{ time, who: "王老师（管理员）", text: logText }, ...prev.logs],
-      },
+      [matchId]: nextRecord,
     },
   };
   emit();
+  return { ok: true };
 }
 
 export function resetMatchExecution(
@@ -2013,19 +2172,11 @@ export function resetMatchExecution(
     return { ok: false, error: "该设项已结项封榜，禁止撤回完赛记录" };
   }
 
-  // 校验是否存在引用本场胜者/负者且已完赛的下游淘汰赛
-  const refPrefix = `场${target.code}`;
-  const finishedDownstream = initialMatches.find(
-    (m) =>
-      m.disciplineId === target.disciplineId &&
-      m.id !== target.id &&
-      (m.home.includes(refPrefix) || m.away.includes(refPrefix)) &&
-      getMatchExecution(m.id).state === "FINISHED"
-  );
+  const finishedDownstream = findFinishedDownstreamMatch(target);
   if (finishedDownstream) {
     return {
       ok: false,
-      error: `下游场次（场${finishedDownstream.code}）已完赛，无法撤回本场赛果`,
+      error: `下游场次（场${finishedDownstream.code}）已完赛，无法清空本场赛果`,
     };
   }
 
@@ -2040,6 +2191,7 @@ export function resetMatchExecution(
         state: "NOT_STARTED",
         resultType: "normal",
         forfeitSide: undefined,
+        forfeitScoreMode: undefined,
         homeScore: undefined,
         awayScore: undefined,
         penaltyHome: undefined,
@@ -2358,7 +2510,7 @@ export function computeDisciplineTeamStats(
       const ts = ensureTeam(targetTeam);
       if (isPersonalGoalEvent(ev)) {
         if (ts) ts.shots += 1;
-      } else if (ev.type === "shot_miss") {
+      } else if (ev.type === "shot_miss" || ev.type === "penalty_miss") {
         hasShotMiss = true;
         if (ts) ts.shots += 1;
       } else if (ev.type === "corner") {
@@ -2684,13 +2836,11 @@ export function computeDisciplineScorers(
     }
   >();
 
-  const finishedMatches = matchesList.filter(
-    (m) =>
-      m.disciplineId === disciplineId &&
-      m.status !== "locked" &&
-      getMatchExecution(m.id).state === "FINISHED" &&
-      getMatchExecution(m.id).resultType !== "forfeit"
-  );
+  const finishedMatches = matchesList.filter((m) => {
+    if (m.disciplineId !== disciplineId || m.status === "locked") return false;
+    const rec = getMatchExecution(m.id);
+    return rec.state === "FINISHED" && shouldCountMatchPersonalGoals(rec);
+  });
 
   // 先统计个人进球，再回扫各场首发/上场补齐准确出场场次
   finishedMatches.forEach((m) => {
@@ -2819,7 +2969,7 @@ export function computeDisciplineMvps(
   // 2. 补齐入榜球员的真实出场场次与个人进球数（作为辅助数据展示与金球奖参考，不参与反超排名）
   finishedMatches.forEach((m) => {
     const rec = getMatchExecution(m.id);
-    const isForfeit = rec.resultType === "forfeit";
+    const countPersonalGoals = shouldCountMatchPersonalGoals(rec);
 
     (["home", "away"] as const).forEach((side) => {
       const teamName = side === "home" ? m.home : m.away;
@@ -2832,7 +2982,7 @@ export function computeDisciplineMvps(
         if (ev.team !== side) return;
         if (ev.player) appeared.add(ev.player);
         if (ev.playerIn) appeared.add(ev.playerIn);
-        if (!isForfeit && isPersonalGoalEvent(ev) && ev.player) {
+        if (countPersonalGoals && isPersonalGoalEvent(ev) && ev.player) {
           const entry = mvpMap.get(`${teamName}|${ev.player}`) ?? mvpMap.get(`|${ev.player}`);
           if (entry) entry.goals += 1;
         }

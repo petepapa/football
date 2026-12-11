@@ -12,7 +12,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { competition, type MatchItem, type Student } from "@/lib/data";
 import type { DisciplineRules, JerseyColorMeta } from "@/lib/prototypeStore";
-import { isMatchExecutable } from "@/lib/prototypeStore";
+import { formatMatchDisplayName, isMatchExecutable } from "@/lib/prototypeStore";
 import { toast } from "@/lib/toast";
 import { RECORD_SHEET_CSS, RecordSheetPages } from "@/components/record-sheet/RecordSheetPages";
 import {
@@ -144,7 +144,7 @@ export function MatchRecordSheetDialog({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <QrCode className="h-4 w-4 text-primary" />
-              比赛记录单 · 场{match.code}
+              比赛记录单 · {formatMatchDisplayName(match, { disciplineName })}
             </DialogTitle>
             <DialogDescription>
               A4 正反面 · 每场固定 {layout.totalPages} 页（{layout.leaves.length} 张纸）· 正面阵容与计数、反面关键事件与签字 ·

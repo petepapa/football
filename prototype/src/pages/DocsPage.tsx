@@ -1,3 +1,6 @@
+import { Link } from "react-router-dom";
+import { CircleHelp } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import footballV1Md from "@/content/docs/football-v1.md?raw";
 import { MarkdownDocViewer, type DocPageItem } from "@/platform/components/MarkdownDocViewer";
 
@@ -10,13 +13,14 @@ const pages: DocPageItem[] = [
   { path: "/football/bracket/:id?", name: "对阵图", desc: "淘汰赛轮次树、循环赛列表与首列冻结交锋矩阵" },
   { path: "/football/resources", name: "场地与时段", desc: "多选兼容人制场地、绑定场地与星期的开放时段、常规比赛日与特殊禁赛日" },
   { path: "/football/schedule", name: "赛程排期", desc: "一键自动排期、单场调场、按日批量顺延与冲突阻断" },
-  { path: "/football/matches", name: "赛果录入", desc: "按比赛日与 2 态查看全场次，点击进入单场《比赛记录单》" },
+  { path: "/football/matches", name: "赛果录入", desc: "按比赛日与三态展示（未开始 / 录入中 / 已完赛，两态结算）查看全场次，点击进入单场《比赛记录单》" },
   { path: "/football/matches/:matchId", name: "比赛记录单", desc: "单场检录、事件时间线录分、更正留痕与打印" },
   { path: "/football/registration", name: "报名管理", desc: "Excel 导入 / 逐个添加、审核与设项一键截止" },
   { path: "/football/stats", name: "数据统计", desc: "赛中实时查看分组/循环积分榜、淘汰赛进程、射手榜、停赛预警与 MVP 榜" },
   { path: "/football/awards", name: "表彰发布", desc: "分设项完赛校验、确认团队与个人奖项、发布表彰并批量导出奖状与总结报告" },
   { path: "/football/handbook", name: "秩序册", desc: "设项 / 赛季两级导出、姓名脱敏（*）与最近导出记录" },
   { path: "/football/mobile", name: "移动端原型", desc: "APP 端稳态 4 Tab 基础框架与左机右文交互展示台" },
+  { path: "/football/qa", name: "规则速查（Q&A）", desc: "可搜索的高频研发规则与群内已拍板定论速查中心，支持直达链接分享" },
 ];
 
 const stack: [string, string][] = [
@@ -41,7 +45,8 @@ const directoryTree = `src/
 
 const handoffNotes = [
   "文档正本为仓库根目录《校园足球赛事平台-V1短期开发版本.md》，本页默认展示完整 V1.0 产品与技术规范。",
-  "足球子项目所有路由已收敛在 /football/*，原根路径（/dashboard、/mobile、/docs 等）自动重定向至 /football/*。",
+  "日常写代码确认字段、口径与群内最新定论，建议优先使用顶部「规则速查（/football/qa）」按关键词直达检索，不必通篇翻阅长文档。",
+  "足球子项目所有路由已收敛在 /football/*，原根路径（/dashboard、/mobile、/docs、/qa 等）自动重定向至 /football/*。",
   "全部业务数据来自 src/lib/data.ts 与 src/lib/prototypeStore.ts，PC 端与移动端实时联动。",
   "非业务逻辑的公共壳层与文档阅读器位于 src/platform/，调整展示层时全平台子项目同步生效。",
 ];
@@ -58,6 +63,14 @@ export function DocsPage() {
       stack={stack}
       directoryTree={directoryTree}
       handoffNotes={handoffNotes}
+      extraHeaderAction={
+        <Button asChild size="sm" className="h-9 gap-1.5">
+          <Link to="/football/qa">
+            <CircleHelp className="h-3.5 w-3.5" />
+            打开规则速查与 Q&amp;A
+          </Link>
+        </Button>
+      }
     />
   );
 }

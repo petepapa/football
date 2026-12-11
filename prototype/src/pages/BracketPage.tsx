@@ -961,7 +961,7 @@ export function BracketPage() {
                                           {gm ? (
                                             <div className="leading-tight">
                                               <div className="font-medium text-primary">
-                                                场{gm.code} · {gm.round}
+                                                {gm.round} · 场{gm.code}
                                               </div>
                                               <div className="mt-0.5 text-[10px] tabular-nums text-muted-foreground">
                                                 {gm.date ? `${gm.date} ${gm.time}` : "待排期"}
@@ -1250,7 +1250,7 @@ export function BracketPage() {
                                     {match ? (
                                       <div className="leading-tight">
                                         <div className="font-medium text-primary">
-                                          场{match.code} · {match.round}
+                                          {match.round} · 场{match.code}
                                         </div>
                                         <div className="mt-0.5 text-[10px] tabular-nums text-muted-foreground">
                                           {match.date ? `${match.date} ${match.time}` : "待排期"}

@@ -11,6 +11,7 @@ import {
   ClipboardCheck,
   FileCheck2,
   MapPin,
+  Minus,
   Network,
   Pencil,
   Plus,
@@ -40,9 +41,11 @@ import { MatchRecordSheetDialog } from "@/components/MatchRecordSheetDialog";
 import {
   computePlayerPlayingTimes,
   computeScoresFromEvents,
+  evaluateFifaForfeit,
   eventTotalSeconds,
   formatDurationMMSS,
   formatEventTime,
+  formatMatchDisplayName,
   formatMatchEventLabel,
   getEventScoreDelta,
   getExpectedStartersCount,
@@ -54,11 +57,13 @@ import {
   isMatchExecutable,
   isPersonalGoalEvent,
   JERSEY_COLORS,
+  saveMatchDraft,
   submitMatchResult,
   updateMatchJerseys,
   updateMatchStarters,
   usePrototypeState,
   validateMatchEventTime,
+  type ForfeitScoreMode,
   type JerseyColorKey,
   type MatchEventItem,
   type MatchEventType,
@@ -83,8 +88,8 @@ import { cn } from "@/lib/utils";
 const EVENT_TYPE_OPTIONS: { value: MatchEventType; label: string }[] = [
   { value: "goal", label: "进球" },
   { value: "penalty_goal", label: "点球进" },
-  { value: "free_kick_goal", label: "任意球进" },
-  { value: "shot_miss", label: "射门未进" },
+  { value: "free_kick_goal", label: "任意球直接破门" },
+  { value: "shot_miss", label: "射偏/被扑" },
   { value: "penalty_miss", label: "点球未进" },
   { value: "own_goal", label: "乌龙球（对方+1）" },
   { value: "corner", label: "角球" },
@@ -313,6 +318,8 @@ export function MatchDetailPage() {
 
   const [resultType, setResultType] = React.useState<"normal" | "forfeit">("normal");
   const [forfeitSide, setForfeitSide] = React.useState<"home" | "away">("away");
+  const [forfeitScoreMode, setForfeitScoreMode] =
+    React.useState<ForfeitScoreMode>("default_penalty");
   const [homeJersey, setHomeJersey] = React.useState<JerseyColorKey>("red");
   const [awayJersey, setAwayJersey] = React.useState<JerseyColorKey>("blue");
 
@@ -363,6 +370,7 @@ export function MatchDetailPage() {
     if (!match || !exec) return;
     setResultType(exec.resultType);
     setForfeitSide(exec.forfeitSide ?? "away");
+    setForfeitScoreMode(exec.forfeitScoreMode ?? "default_penalty");
     setHomeJersey(exec.homeJersey ?? "red");
     setAwayJersey(exec.awayJersey ?? "blue");
     setJerseyModalSide(null);
@@ -412,6 +420,32 @@ export function MatchDetailPage() {
     }
   }, [eventDerivedScores.home, eventDerivedScores.away, resultType, scoreMode]);
 
+  const forfeitEventSyncKey = `${events.length}:${eventDerivedScores.home}:${eventDerivedScores.away}`;
+  const prevForfeitEventSyncKeyRef = React.useRef(forfeitEventSyncKey);
+  React.useEffect(() => {
+    if (prevForfeitEventSyncKeyRef.current === forfeitEventSyncKey) return;
+    prevForfeitEventSyncKeyRef.current = forfeitEventSyncKey;
+    if (resultType !== "forfeit") return;
+    const evalRes = evaluateFifaForfeit({
+      forfeitSide,
+      actualHome: eventDerivedScores.home,
+      actualAway: eventDerivedScores.away,
+      hasActualProgress: events.length > 0,
+      rule: discipline?.rules.forfeitRule,
+    });
+    setForfeitScoreMode(evalRes.mode);
+    setHomeScore(String(evalRes.homeScore));
+    setAwayScore(String(evalRes.awayScore));
+  }, [
+    forfeitEventSyncKey,
+    resultType,
+    forfeitSide,
+    eventDerivedScores.home,
+    eventDerivedScores.away,
+    events.length,
+    discipline?.rules.forfeitRule,
+  ]);
+
   if (!match || !exec) {
     return (
       <Card className="surface mx-auto max-w-xl p-8 text-center">
@@ -436,7 +470,8 @@ export function MatchDetailPage() {
             <AlertTriangle className="h-5 w-5" />
           </div>
           <div className="text-[15px] font-semibold">
-            场{match.code} 对阵尚未落位（{match.home} vs {match.away}）
+            {formatMatchDisplayName(match, { disciplineName: discipline?.name })} · 对阵尚未落位（
+            {match.home} vs {match.away}）
           </div>
           <p className="text-[12.5px] leading-relaxed text-muted-foreground">
             只有双方真实球队均已落位的比赛才允许赛果录入。请等待上游比赛完赛自动回填，或前往对阵图完成抽签落位。
@@ -479,47 +514,62 @@ export function MatchDetailPage() {
   };
 
   const applyForfeitPreset = (side: "home" | "away") => {
-    const rule = discipline?.rules.forfeitRule ?? {
-      winnerScore: 3,
-      loserScore: 0,
-      keepLargerActual: true,
-    };
+    const curActualHome =
+      resultType === "normal"
+        ? scoreMode === "auto"
+          ? eventDerivedScores.home
+          : /^\d+$/.test(homeScore.trim())
+            ? Number(homeScore.trim())
+            : eventDerivedScores.home
+        : eventDerivedScores.home;
+    const curActualAway =
+      resultType === "normal"
+        ? scoreMode === "auto"
+          ? eventDerivedScores.away
+          : /^\d+$/.test(awayScore.trim())
+            ? Number(awayScore.trim())
+            : eventDerivedScores.away
+        : eventDerivedScores.away;
+    const hasProgress =
+      events.length > 0 ||
+      (resultType === "normal" && (curActualHome > 0 || curActualAway > 0));
+    const evalRes = evaluateFifaForfeit({
+      forfeitSide: side,
+      actualHome: curActualHome,
+      actualAway: curActualAway,
+      hasActualProgress: hasProgress,
+      rule: discipline?.rules.forfeitRule,
+    });
     setResultType("forfeit");
     setForfeitSide(side);
+    setForfeitScoreMode(evalRes.mode);
     setScoreMode("manual");
     setPenaltyHome("");
     setPenaltyAway("");
-    if (side === "away") {
-      setHomeScore(String(rule.winnerScore));
-      setAwayScore(String(rule.loserScore));
-    } else {
-      setHomeScore(String(rule.loserScore));
-      setAwayScore(String(rule.winnerScore));
-    }
+    setHomeScore(String(evalRes.homeScore));
+    setAwayScore(String(evalRes.awayScore));
   };
 
   const toggleForfeitSide = (side: "home" | "away") => {
     if (resultType === "forfeit" && forfeitSide === side) {
       setResultType("normal");
+      setForfeitScoreMode("default_penalty");
       setScoreMode("auto");
       return;
     }
     applyForfeitPreset(side);
   };
 
-  // 与移动端对齐的比赛标题：设项名 + 场N + 阶段名(阶段赛制) + 轮次（自动去重）
+  // 全端统一比赛名称：设项名 · 阶段名(阶段赛制) · [小组] · 轮次 · 场N（自动去重）
   const stageName = stage?.name ?? match.stage;
   const stageLabel =
     stage?.format && stage.format !== stageName ? `${stageName}（${stage.format}）` : stageName;
-  const groupRound = [match.group, match.round].filter(Boolean).join(" ");
-  const headlineParts = [discipline?.name ?? match.disciplineId, `场${match.code}`, stageLabel];
-  if (groupRound && groupRound !== stageName && groupRound !== match.stage) {
-    headlineParts.push(groupRound);
-  }
-  const matchHeadline = headlineParts.join(" · ");
+  const matchHeadline = formatMatchDisplayName(match, {
+    disciplineName: discipline?.name ?? match.disciplineId,
+    stageLabel,
+  });
 
   const openEventModal = (team: "home" | "away", playerLabel = "") => {
-    if (resultType === "forfeit") return;
     setModalTeam(team);
     setModalPlayer(playerLabel);
     setModalMinute("");
@@ -550,7 +600,12 @@ export function MatchDetailPage() {
       return;
     }
     const team = modalTeam;
-    const trimmedPlayer = modalPlayer.trim() || undefined;
+    const rawPlayer = modalPlayer.trim() || undefined;
+    if ((type === "yellow" || type === "red") && !rawPlayer) {
+      toast.warning("红黄牌涉及个人停赛，请点击具体球员录入");
+      return;
+    }
+    const trimmedPlayer = type === "corner" ? undefined : rawPlayer;
     const { minute: min, second: sec } = parseTimeFields(modalMinute, modalSecond);
     const baseId = `ev-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
 
@@ -569,6 +624,7 @@ export function MatchDetailPage() {
       type,
     };
 
+    const added = [newItem];
     if (type === "yellow" && trimmedPlayer && priorYellowCount >= 1) {
       const redId = `${baseId}-2y`;
       const autoRed: MatchEventItem = {
@@ -581,15 +637,20 @@ export function MatchDetailPage() {
         type: "red",
         note: "两黄变一红",
       };
-      setEvents((prev) => [...prev, newItem, autoRed]);
+      added.push(autoRed);
       toast.warning(`${trimmedPlayer} 本场累计第 2 张黄牌，已自动触发「两黄变一红」罚下`);
-    } else {
-      setEvents((prev) => [...prev, newItem]);
-      if (type === "own_goal") {
-        const benefitTeam = team === "home" ? match.away : match.home;
-        toast.info(`已记录乌龙球，${benefitTeam} 比分自动 +1`);
-      }
+    } else if (type === "own_goal") {
+      const benefitTeam = team === "home" ? match.away : match.home;
+      toast.info(`已记录乌龙球，${benefitTeam} 比分自动 +1`);
     }
+    setEvents((prev) => {
+      const next = [...prev, ...added];
+      if (exec?.state !== "FINISHED") {
+        const s = computeScoresFromEvents(next);
+        saveMatchDraft(match.id, { events: next, homeScore: s.home, awayScore: s.away });
+      }
+      return next;
+    });
 
     setModalMinute("");
     setModalSecond("");
@@ -620,11 +681,16 @@ export function MatchDetailPage() {
         return;
       }
     }
+    if (targetEv?.type !== "sub" && (editType === "yellow" || editType === "red") && !editPlayer.trim()) {
+      toast.warning("红黄牌涉及个人停赛，必须关联具体球员");
+      return;
+    }
     if (editTimeError) {
       toast.warning(editTimeError);
       return;
     }
     const { minute: minVal, second: secVal } = parseTimeFields(editMinute, editSecond);
+    const nextType = targetEv?.type === "sub" ? "sub" : editType;
     setEvents((prev) =>
       prev.map((item) =>
         item.id === evId
@@ -633,8 +699,8 @@ export function MatchDetailPage() {
               period: editPeriod || item.period,
               minute: minVal,
               second: secVal,
-              type: item.type === "sub" ? "sub" : editType,
-              player: editPlayer.trim() || undefined,
+              type: nextType,
+              player: nextType === "corner" ? undefined : editPlayer.trim() || undefined,
               ...(item.type === "sub" ? { playerIn: editPlayerIn.trim() || undefined } : {}),
             }
           : item
@@ -662,6 +728,31 @@ export function MatchDetailPage() {
   const needsKnockoutTieBreaker =
     resultType === "normal" && isKnockout && hasValidManualScore && parsedHome === parsedAway;
 
+  const hasValidPenHome = /^\d+$/.test(penaltyHome.trim());
+  const hasValidPenAway = /^\d+$/.test(penaltyAway.trim());
+  const parsedPenHome = hasValidPenHome ? Math.max(0, Number(penaltyHome.trim())) : 0;
+  const parsedPenAway = hasValidPenAway ? Math.max(0, Number(penaltyAway.trim())) : 0;
+  const penaltyTie =
+    needsKnockoutTieBreaker && hasValidPenHome && hasValidPenAway && parsedPenHome === parsedPenAway;
+  const penaltyWinnerName =
+    needsKnockoutTieBreaker && hasValidPenHome && hasValidPenAway && parsedPenHome !== parsedPenAway
+      ? parsedPenHome > parsedPenAway
+        ? match?.home ?? "主队"
+        : match?.away ?? "客队"
+      : null;
+  const penaltyIncomplete = needsKnockoutTieBreaker && !penaltyWinnerName;
+  const canSubmit = !(resultType === "normal" && !hasValidManualScore) && !penaltyIncomplete;
+
+  const stepPenalty = (
+    setter: React.Dispatch<React.SetStateAction<string>>,
+    delta: number
+  ) => {
+    setter((prev) => {
+      const cur = /^\d+$/.test(prev.trim()) ? Number(prev.trim()) : 0;
+      return String(Math.max(0, cur + delta));
+    });
+  };
+
   const submitForm = () => {
     if (resultType === "normal" && !hasValidManualScore) {
       toast.warning("无有效比分不允许保存，请填写完整比分（0:0 属于有效比分）");
@@ -688,9 +779,10 @@ export function MatchDetailPage() {
       }
     }
 
-    submitMatchResult(match.id, {
+    const submitRes = submitMatchResult(match.id, {
       resultType,
       forfeitSide: resultType === "forfeit" ? forfeitSide : undefined,
+      forfeitScoreMode: resultType === "forfeit" ? forfeitScoreMode : undefined,
       homeJersey,
       awayJersey,
       homeStarters,
@@ -699,11 +791,15 @@ export function MatchDetailPage() {
       awayScore: parsedAway,
       penaltyHome: pHome,
       penaltyAway: pAway,
-      mvp: resultType === "forfeit" ? undefined : mvp || undefined,
-      events: resultType === "forfeit" ? [] : events,
+      mvp: mvp || undefined,
+      events,
       sheetImageNote: ocrHint ? "拍照识图复核提交 · 原图已归档" : "记录单人工核对归档",
       reason: reason.trim() || undefined,
     });
+    if (!submitRes.ok) {
+      toast.warning(submitRes.error ?? "当前修改与下游已完赛晋级冲突，已阻断保存");
+      return;
+    }
     toast.success(
       exec.state === "FINISHED"
         ? `已保存 场${match.code} 成绩更正并重算榜单`
@@ -771,8 +867,9 @@ export function MatchDetailPage() {
     return { home: calcSide("home"), away: calcSide("away") };
   }, [events]);
 
-  const yellowThreshold = discipline?.rules.suspensionRule.yellowCardThreshold ?? 3;
+  const yellowThreshold = discipline?.rules.suspensionRule.yellowCardThreshold ?? 2;
   const expectedStarters = getExpectedStartersCount(discipline?.format);
+  const minStartPlayers = discipline?.rules.minStartPlayers ?? Math.min(expectedStarters, 3);
 
   const homePlayInfo = React.useMemo(
     () =>
@@ -986,14 +1083,13 @@ export function MatchDetailPage() {
         </div>
       );
 
-      const actionButtons =
-        resultType === "normal" ? (
-          <div
-            className={cn(
-              "flex shrink-0 items-center gap-1",
-              !isHome && "flex-row-reverse"
-            )}
-          >
+      const actionButtons = (
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-1",
+            !isHome && "flex-row-reverse"
+          )}
+        >
             {isEditingStarters ? (
               <Button
                 size="sm"
@@ -1053,7 +1149,7 @@ export function MatchDetailPage() {
               </>
             )}
           </div>
-        ) : null;
+        );
 
       return (
         <div
@@ -1092,11 +1188,20 @@ export function MatchDetailPage() {
           )}
         >
           <CardTitle className="min-w-0 truncate text-[14px]">{teamName}</CardTitle>
-          {resultType === "normal" && roster.length > 0 && (
+          {roster.length > 0 && (
             <button
               type="button"
               onClick={() => {
-                setEditStartersSide(isEditingStarters ? null : side);
+                if (isEditingStarters) {
+                  if (roster.length > 0 && startersList.length === 0) {
+                    toast.warning(`${teamName} 请至少选择 1 名首发球员`);
+                    return;
+                  }
+                  setEditStartersSide(null);
+                  setPcSwapState(null);
+                  return;
+                }
+                setEditStartersSide(side);
                 setPcSwapState(null);
               }}
               className={cn(
@@ -1113,8 +1218,19 @@ export function MatchDetailPage() {
         </CardHeader>
 
         {isEditingStarters && startersList.length < expectedStarters && (
-          <div className="border-b bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
-            当前已选 {startersList.length}/{expectedStarters} 人，少于常规首发人数（若实际少打一人可直接完成）
+          <div
+            className={cn(
+              "border-b px-3 py-1.5 text-[11px]",
+              startersList.length === 0
+                ? "bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+            )}
+          >
+            {startersList.length === 0
+              ? "当前未选择任何首发，请至少选择 1 名首发球员后再点击「完成首发」。"
+              : startersList.length < minStartPlayers
+                ? `当前仅选 ${startersList.length}/${expectedStarters} 人，低于最低开赛人数（${minStartPlayers} 人）；若实际少人照常比赛可直接完成。`
+                : `当前已选 ${startersList.length}/${expectedStarters} 人，少于常规首发人数（若实际少打一人可直接完成）`}
           </div>
         )}
 
@@ -1171,20 +1287,15 @@ export function MatchDetailPage() {
           {roster.length === 0 ? (
             <div className="grid gap-2 px-4 py-6 text-center text-[11.5px] text-muted-foreground">
               <span>该队暂未录入报名花名册</span>
-              {resultType === "normal" && (
-                <div>
-                  <Button size="sm" variant="outline" onClick={() => openEventModal(side, "")}>
-                    <Plus className="h-3.5 w-3.5" />
-                    补录球队事件
-                  </Button>
-                </div>
-              )}
+              <div>
+                <Button size="sm" variant="outline" onClick={() => openEventModal(side, "")}>
+                  <Plus className="h-3.5 w-3.5" />
+                  补录球队事件
+                </Button>
+              </div>
             </div>
           ) : (
             <div>
-              <div className="border-b bg-muted/30 px-3 py-1 text-[10.5px] font-medium text-muted-foreground">
-                {isEditingStarters ? "已选首发" : "场上球员"}（{onFieldStudents.length}/{expectedStarters}）
-              </div>
               <div className="divide-y">
                 {onFieldStudents.map((s) => renderStudentRow(s, true))}
               </div>
@@ -1208,6 +1319,16 @@ export function MatchDetailPage() {
                   </div>
                 </>
               )}
+              <div className="border-t bg-muted/20 px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => openEventModal(side, "")}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-background/70 py-1.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-muted/50 hover:text-foreground"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  记球队事件（角球 / 未关联球员）
+                </button>
+              </div>
             </div>
           )}
         </CardContent>
@@ -1497,14 +1618,14 @@ export function MatchDetailPage() {
             </div>
           )}
 
-          {resultType === "forfeit" && discipline && (
-            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[12px] text-amber-800">
-              已按设项弃权规则预设判罚比分 {discipline.rules.forfeitRule.loserScore} :{" "}
-              {discipline.rules.forfeitRule.winnerScore}
-              {discipline.rules.forfeitRule.keepLargerActual
-                ? "（若弃权前实际领先分差更大，可直接修改为实际比分）"
-                : ""}
-              ；弃权场次计入战绩，不录入个人进球（再次点击「已弃权」可恢复正常完赛）。
+          {resultType === "forfeit" && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-center text-[12px] text-amber-800">
+              <span className="font-semibold">
+                {forfeitSide === "home" ? match.home : match.away}已弃权，比赛结束
+              </span>
+              <span className="ml-2 text-[11.5px]">
+                · 仍可继续补录红黄牌或进球（比分按弃权规则自动兜底，再点「已弃权」可取消）
+              </span>
             </div>
           )}
 
@@ -1527,29 +1648,84 @@ export function MatchDetailPage() {
                 </span>
               </div>
               <div className="mt-2.5 grid grid-cols-[1fr_auto_1fr] items-center gap-4">
-                <div className="flex items-center justify-end gap-2.5">
+                <div className="flex items-center justify-end gap-2">
                   <span className="text-[12.5px] font-semibold">{match.home}</span>
-                  <Input
-                    type="number"
-                    min={0}
-                    placeholder="点球"
-                    value={penaltyHome}
-                    onChange={(e) => setPenaltyHome(e.target.value)}
-                    className="h-10 w-24 text-center font-mono text-[16px] font-bold"
-                  />
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="h-9 w-9 bg-background"
+                      onClick={() => stepPenalty(setPenaltyHome, -1)}
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </Button>
+                    <Input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="0"
+                      value={penaltyHome}
+                      onChange={(e) =>
+                        setPenaltyHome(e.target.value.replace(/\D/g, "").slice(0, 2))
+                      }
+                      className="h-9 w-16 bg-background text-center font-mono text-[16px] font-bold"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="h-9 w-9 bg-background"
+                      onClick={() => stepPenalty(setPenaltyHome, 1)}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 </div>
                 <span className="text-center font-mono text-[18px] font-bold">:</span>
-                <div className="flex items-center justify-start gap-2.5">
-                  <Input
-                    type="number"
-                    min={0}
-                    placeholder="点球"
-                    value={penaltyAway}
-                    onChange={(e) => setPenaltyAway(e.target.value)}
-                    className="h-10 w-24 text-center font-mono text-[16px] font-bold"
-                  />
+                <div className="flex items-center justify-start gap-2">
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="h-9 w-9 bg-background"
+                      onClick={() => stepPenalty(setPenaltyAway, -1)}
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </Button>
+                    <Input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="0"
+                      value={penaltyAway}
+                      onChange={(e) =>
+                        setPenaltyAway(e.target.value.replace(/\D/g, "").slice(0, 2))
+                      }
+                      className="h-9 w-16 bg-background text-center font-mono text-[16px] font-bold"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="h-9 w-9 bg-background"
+                      onClick={() => stepPenalty(setPenaltyAway, 1)}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                   <span className="text-[12.5px] font-semibold">{match.away}</span>
                 </div>
+              </div>
+              <div className="mt-2 text-center text-[11.5px] font-medium">
+                {penaltyWinnerName ? (
+                  <span className="text-emerald-700">
+                    胜方：{penaltyWinnerName}（点球 {parsedPenHome} : {parsedPenAway} 晋级）
+                  </span>
+                ) : penaltyTie ? (
+                  <span className="text-rose-600">点球大战必须决出胜负，不能再次打平</span>
+                ) : (
+                  <span className="text-amber-700">仅录点球大战总比分，不计入射手榜</span>
+                )}
               </div>
             </div>
           )}
@@ -1595,12 +1771,10 @@ export function MatchDetailPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <CardTitle className="text-[13.5px]">比赛事件时间线</CardTitle>
-                  <span className="text-[11px] text-muted-foreground">
-                    {resultType === "forfeit" ? "弃权不计明细" : `${events.length} 条`}
-                  </span>
+                  <span className="text-[11px] text-muted-foreground">{events.length} 条</span>
                 </div>
 
-                {resultType === "normal" && events.length > 0 && (
+                {events.length > 0 && (
                   <span className="text-[11px] text-muted-foreground">
                     点事件行旁 ✎ 纠错 · 🗑 删除
                   </span>
@@ -1609,11 +1783,7 @@ export function MatchDetailPage() {
             </CardHeader>
 
             <CardContent className="grid gap-4 p-4">
-              {resultType === "forfeit" ? (
-                <div className="rounded-lg border border-dashed py-6 text-center text-[12px] text-muted-foreground">
-                  当前为弃权判负模式，不录入个人与技术事件明细
-                </div>
-              ) : timelineGroups.length === 0 ? (
+              {timelineGroups.length === 0 ? (
                 <div className="rounded-lg border border-dashed px-5 py-6 text-[12px] text-muted-foreground">
                   <div className="mb-2.5 text-center font-medium text-foreground">
                     尚未录入本场赛事数据，按以下三步快速操作
@@ -2016,52 +2186,52 @@ export function MatchDetailPage() {
           </Card>
 
           {/* 实时技术统计对比条 */}
-          {resultType === "normal" && (
-            <Card className="surface">
-              <CardHeader className="border-b px-4 py-2.5">
-                <div className="flex items-center justify-between text-[12px]">
-                  <span className="inline-flex items-center gap-1.5 font-semibold">
-                    <span
-                      className="inline-block h-2.5 w-2.5 rounded-full border"
-                      style={{
-                        backgroundColor: homeJerseyMeta.hex,
-                        borderColor: homeJerseyMeta.borderHex,
-                      }}
-                    />
-                    {match.home}
-                  </span>
-                  <CardTitle className="text-[12.5px] text-muted-foreground">
-                    实时技术统计对比
-                  </CardTitle>
-                  <span className="inline-flex items-center gap-1.5 font-semibold">
-                    {match.away}
-                    <span
-                      className="inline-block h-2.5 w-2.5 rounded-full border"
-                      style={{
-                        backgroundColor: awayJerseyMeta.hex,
-                        borderColor: awayJerseyMeta.borderHex,
-                      }}
-                    />
-                  </span>
-                </div>
-              </CardHeader>
-              <CardContent className="grid gap-3.5 p-4">
-                {renderStatBarRow("进球", parsedHome, parsedAway)}
-                {renderStatBarRow("射门", liveStats.home.shotsTotal, liveStats.away.shotsTotal)}
-                {renderStatBarRow("点球", liveStats.home.pkTotal, liveStats.away.pkTotal)}
-                {renderStatBarRow("角球", liveStats.home.corner, liveStats.away.corner)}
-                {renderStatBarRow("犯规", liveStats.home.foul, liveStats.away.foul)}
-                {renderStatBarRow("黄牌", liveStats.home.yellow, liveStats.away.yellow)}
-                {renderStatBarRow("红牌", liveStats.home.red, liveStats.away.red)}
-              </CardContent>
-            </Card>
-          )}
+          <Card className="surface">
+            <CardHeader className="border-b px-4 py-2.5">
+              <div className="flex items-center justify-between text-[12px]">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <span
+                    className="inline-block h-2.5 w-2.5 rounded-full border"
+                    style={{
+                      backgroundColor: homeJerseyMeta.hex,
+                      borderColor: homeJerseyMeta.borderHex,
+                    }}
+                  />
+                  {match.home}
+                </span>
+                <CardTitle className="text-[12.5px] text-muted-foreground">
+                  实时技术统计对比
+                </CardTitle>
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  {match.away}
+                  <span
+                    className="inline-block h-2.5 w-2.5 rounded-full border"
+                    style={{
+                      backgroundColor: awayJerseyMeta.hex,
+                      borderColor: awayJerseyMeta.borderHex,
+                    }}
+                  />
+                </span>
+              </div>
+            </CardHeader>
+            <CardContent className="grid gap-3.5 p-4">
+              {renderStatBarRow("进球", parsedHome, parsedAway)}
+              {renderStatBarRow("射门", liveStats.home.shotsTotal, liveStats.away.shotsTotal)}
+              {renderStatBarRow("点球", liveStats.home.pkTotal, liveStats.away.pkTotal)}
+              {renderStatBarRow("角球", liveStats.home.corner, liveStats.away.corner)}
+              {renderStatBarRow("犯规", liveStats.home.foul, liveStats.away.foul)}
+              {renderStatBarRow("黄牌", liveStats.home.yellow, liveStats.away.yellow)}
+              {renderStatBarRow("红牌", liveStats.home.red, liveStats.away.red)}
+              <p className="border-t pt-2 text-[11px] text-muted-foreground">
+                口径：射门 = 己方主动进球 + 射偏/被扑 + 点球未进（不含乌龙球）；角球仅作球队统计。
+              </p>
+            </CardContent>
+          </Card>
 
           {/* MVP、更正原因与确认提交 */}
           <Card className="surface">
             <CardContent className="grid gap-3.5 p-4">
-              {resultType === "normal" && (
-                <div className="grid gap-1.5">
+              <div className="grid gap-1.5">
                   <Label className="text-[12px]">全场 MVP（选填，也可在两侧名单点 ⭐ 指定）</Label>
                   <Select value={mvp} onChange={(e) => setMvp(e.target.value)} className="h-9 text-[12px]">
                     <option value="">暂不指定 MVP</option>
@@ -2083,7 +2253,6 @@ export function MatchDetailPage() {
                     })}
                   </Select>
                 </div>
-              )}
 
               {exec.state === "FINISHED" && (
                 <div className="grid gap-1.5">
@@ -2098,16 +2267,24 @@ export function MatchDetailPage() {
               )}
 
               <div className="pt-1">
-                <Button className="w-full gap-1.5" onClick={submitForm}>
-                  {exec.state === "FINISHED" ? (
+                <Button className="w-full gap-1.5" disabled={!canSubmit} onClick={submitForm}>
+                  {resultType === "normal" && !hasValidManualScore ? (
+                    <>请先填写完整比分（0:0 有效）</>
+                  ) : penaltyIncomplete ? (
+                    <>请填写点球比分以决出胜负</>
+                  ) : exec.state === "FINISHED" ? (
                     <>
                       <FileCheck2 className="h-4 w-4" />
-                      保存更正并重算榜单
+                      {penaltyWinnerName
+                        ? `保存更正 · ${penaltyWinnerName} 点球晋级`
+                        : "保存更正并重算榜单"}
                     </>
                   ) : (
                     <>
                       <CheckCircle2 className="h-4 w-4" />
-                      确认提交（立即完赛生效）
+                      {penaltyWinnerName
+                        ? `确认提交 · ${penaltyWinnerName} 点球晋级`
+                        : "确认提交（立即完赛生效）"}
                     </>
                   )}
                 </Button>
@@ -2221,6 +2398,7 @@ export function MatchDetailPage() {
                 {modalTeam === "home" ? "主" : "客"}
               </span>
               添加比赛事件 · {modalTeamName}
+              {modalPlayer.trim() ? ` · ${modalPlayer.trim()}` : "（球队）"}
             </DialogTitle>
             <DialogDescription>
               选择场节并点按下方事件按钮即可立即录入（时间选填，后期可在时间线补改）。
@@ -2346,17 +2524,58 @@ export function MatchDetailPage() {
                 </div>
               )}
 
-            {/* 射门与得分 */}
-            <div className="grid gap-1.5">
-              <Label className="text-[11.5px] text-muted-foreground">射门与得分</Label>
-              <div className="grid grid-cols-3 gap-2">
+            {/* 第 1 行：高频射门结果 */}
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-11 justify-center gap-2 border-primary/40 bg-primary/10 px-3 text-[13px] font-semibold text-primary hover:bg-primary/15"
+                onClick={() => recordModalEvent("goal")}
+              >
+                <EventIcon type="goal" />
+                <span>进球</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-11 justify-center gap-2 px-3 text-[13px] font-medium hover:bg-muted/60"
+                onClick={() => recordModalEvent("shot_miss")}
+              >
+                <EventIcon type="shot_miss" />
+                <span>射偏/被扑</span>
+              </Button>
+            </div>
+
+            {/* 第 2 行：点球与任意球 */}
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { type: "penalty_goal", label: "点球进" },
+                  { type: "penalty_miss", label: "点球未进" },
+                  { type: "free_kick_goal", label: "任意球破门" },
+                ] as const
+              ).map((item) => (
+                <Button
+                  key={item.type}
+                  size="sm"
+                  variant="outline"
+                  className="h-9 justify-center gap-1.5 px-2 text-[12px] font-medium hover:bg-muted/60"
+                  onClick={() => recordModalEvent(item.type)}
+                >
+                  <EventIcon type={item.type} />
+                  <span>{item.label}</span>
+                </Button>
+              ))}
+            </div>
+
+            {/* 第 3 行：纪律与乌龙（与移动端 4 格同位对齐，球队模式中间 2 格合并为角球） */}
+            {modalPlayer.trim() ? (
+              <div className="grid grid-cols-4 gap-2">
                 {(
                   [
-                    { type: "goal", label: "进球" },
-                    { type: "penalty_goal", label: "点球进" },
-                    { type: "free_kick_goal", label: "任意球进" },
-                    { type: "shot_miss", label: "射门未进" },
-                    { type: "penalty_miss", label: "点球未进" },
+                    { type: "foul", label: "犯规" },
+                    { type: "yellow", label: "黄牌" },
+                    { type: "red", label: "红牌" },
                     { type: "own_goal", label: "乌龙球" },
                   ] as const
                 ).map((item) => (
@@ -2364,7 +2583,7 @@ export function MatchDetailPage() {
                     key={item.type}
                     size="sm"
                     variant="outline"
-                    className="h-9 justify-start gap-2 px-3 text-[12px] font-medium hover:bg-muted/60"
+                    className="h-9 justify-center gap-1.5 px-2 text-[12px] font-medium hover:bg-muted/60"
                     onClick={() => recordModalEvent(item.type)}
                   >
                     <EventIcon type={item.type} />
@@ -2372,33 +2591,42 @@ export function MatchDetailPage() {
                   </Button>
                 ))}
               </div>
-            </div>
-
-            {/* 过程与纪律 */}
-            <div className="grid gap-1.5">
-              <Label className="text-[11.5px] text-muted-foreground">过程与纪律</Label>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {(
-                  [
-                    { type: "corner", label: "角球" },
-                    { type: "foul", label: "犯规" },
-                    { type: "yellow", label: "黄牌" },
-                    { type: "red", label: "红牌" },
-                  ] as const
-                ).map((item) => (
+            ) : (
+              <div className="grid gap-1.5">
+                <div className="grid grid-cols-4 gap-2">
                   <Button
-                    key={item.type}
                     size="sm"
                     variant="outline"
-                    className="h-9 justify-start gap-2 px-3 text-[12px] font-medium hover:bg-muted/60"
-                    onClick={() => recordModalEvent(item.type)}
+                    className="h-9 justify-center gap-1.5 px-2 text-[12px] font-medium hover:bg-muted/60"
+                    onClick={() => recordModalEvent("foul")}
                   >
-                    <EventIcon type={item.type} />
-                    <span>{item.label}</span>
+                    <EventIcon type="foul" />
+                    <span>犯规</span>
                   </Button>
-                ))}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="col-span-2 h-9 justify-center gap-2 border-primary/40 bg-primary/10 px-3 text-[12px] font-semibold text-primary hover:bg-primary/15"
+                    onClick={() => recordModalEvent("corner")}
+                  >
+                    <EventIcon type="corner" />
+                    <span>角球</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-9 justify-center gap-1.5 px-2 text-[12px] font-medium hover:bg-muted/60"
+                    onClick={() => recordModalEvent("own_goal")}
+                  >
+                    <EventIcon type="own_goal" />
+                    <span>乌龙球</span>
+                  </Button>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  黄牌、红牌涉及个人停赛，请点击具体球员录入。
+                </p>
               </div>
-            </div>
+            )}
           </div>
 
           <DialogFooter className="flex-row items-center justify-between sm:justify-between">

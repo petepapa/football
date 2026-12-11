@@ -18,6 +18,7 @@ export interface ProjectDefinition {
   mobileEntry: string;
   portalEntry?: string;
   docsEntry: string;
+  qaEntry?: string;
   schoolDemo: string;
   version: string;
   accentColor: string;
@@ -39,6 +40,7 @@ export const PROJECTS: ProjectDefinition[] = [
     mobileEntry: "/football/mobile",
     portalEntry: "/football/portal",
     docsEntry: "/football/docs",
+    qaEntry: "/football/qa",
     schoolDemo: "汉峪小学 · 2026 秋季第四届「校长杯」",
     version: "V1.0",
     accentColor: "emerald",

@@ -362,7 +362,7 @@ export function PortalBracketTree({
                   >
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="text-[10.5px] font-semibold text-[#64748B]">
-                        场{m.code} ·{" "}
+                        {m.round ? `${m.round} · ` : ""}场{m.code} ·{" "}
                         {isBye ? "轮空" : m.date ? `${m.date} ${m.time ?? ""}` : "待排期"}
                       </div>
                       <div className="flex items-center gap-2 text-[13.5px]">

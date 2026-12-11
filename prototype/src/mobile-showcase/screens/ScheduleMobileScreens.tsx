@@ -13,6 +13,7 @@ import { useDrawState } from "@/lib/drawStore";
 import {
   batchUpdateMatchSchedules,
   clearMatchSchedule,
+  formatMatchDisplayName,
   getMergedMatches,
   isMatchLockedForSchedule,
   updateMatchSchedule,
@@ -122,14 +123,9 @@ function PendingScheduleScreen({ ctx }: { ctx: MobileScreenContext }) {
                 className="flex w-full flex-col gap-1.5 rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] px-3 py-2.5 text-left transition-colors active:bg-[var(--m-subtle)]"
               >
                 <div className="w-full truncate text-[10.5px] font-semibold text-[var(--m-brand-text)]">
-                  {[
-                    disciplineFullNameMap[m.disciplineId],
-                    m.stage,
-                    m.round && m.round !== m.stage ? m.round : "",
-                    `场${m.code}`,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {formatMatchDisplayName(m, {
+                    disciplineName: disciplineFullNameMap[m.disciplineId],
+                  })}
                 </div>
 
                 <div className="flex w-full items-center justify-between gap-2.5">
@@ -277,14 +273,14 @@ function EditMatchScheduleScreen({ ctx }: { ctx: MobileScreenContext }) {
       venue: pickVenue,
       manual: true,
     });
-    toast.success(`#${match.code} 已排至 ${pickDate} ${pickTime} · ${pickVenue}`);
+    toast.success(`场${match.code} 已排至 ${pickDate} ${pickTime} · ${pickVenue}`);
     ctx.goBack("F-02A");
   };
 
   const handleClear = () => {
     if (!match || locked) return;
     clearMatchSchedule(match.id);
-    toast.info(`#${match.code} 已移回待排期`);
+    toast.info(`场${match.code} 已移回待排期`);
     ctx.goBack("F-02A");
   };
 
@@ -334,9 +330,9 @@ function EditMatchScheduleScreen({ ctx }: { ctx: MobileScreenContext }) {
         <div className="space-y-3 p-3.5">
           {/* 场次摘要卡 */}
           <div className="rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] p-3.5">
-            <div className="flex items-center justify-between text-[10.5px]">
-              <span className="font-semibold text-[var(--m-brand-text)]">
-                {disciplineName} · {match.round} #{match.code}
+            <div className="flex items-center justify-between gap-2 text-[10.5px]">
+              <span className="truncate font-semibold text-[var(--m-brand-text)]">
+                {formatMatchDisplayName(match, { disciplineName })}
               </span>
               <span className="text-[var(--m-fg-muted)]">
                 {hasExistingSchedule ? `${match.date} ${match.time} ${match.venue}` : "未排期"}
@@ -778,8 +774,13 @@ function RescheduleScreen({ ctx }: { ctx: MobileScreenContext }) {
               key={u.match.id}
               className="rounded-xl border border-[var(--m-rose-border)] bg-[var(--m-rose-soft)] p-3 text-[11.5px] text-[var(--m-rose-text)]"
             >
-              <div className="font-semibold">
-                #{u.match.code} {u.match.home} vs {u.match.away}
+              <div className="text-[10.5px] font-semibold opacity-90">
+                {formatMatchDisplayName(u.match, {
+                  disciplineName: disciplineFullNameMap[u.match.disciplineId],
+                })}
+              </div>
+              <div className="mt-0.5 font-semibold">
+                {u.match.home} vs {u.match.away}
               </div>
               <div className="mt-0.5 text-[10.5px] opacity-90">{u.reason}</div>
             </div>
@@ -791,9 +792,11 @@ function RescheduleScreen({ ctx }: { ctx: MobileScreenContext }) {
                 key={p.match.id}
                 className="flex flex-col gap-1 rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] px-3 py-2.5"
               >
-                <div className="flex items-center justify-between text-[10.5px]">
+                <div className="flex items-center justify-between gap-2 text-[10.5px]">
                   <span className="truncate font-semibold text-[var(--m-brand-text)]">
-                    {disciplineFullNameMap[p.match.disciplineId]} · #{p.match.code}
+                    {formatMatchDisplayName(p.match, {
+                      disciplineName: disciplineFullNameMap[p.match.disciplineId],
+                    })}
                   </span>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[9.5px] font-medium ${
