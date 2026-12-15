@@ -4,9 +4,14 @@ import { ArrowRight, Layers, Plus, Shuffle, Sparkles, Trash2, X } from "lucide-r
 import { toast } from "@/lib/toast";
 import { FitnessModal } from "../components/FitnessModal";
 import { TournamentContextBar } from "../components/TournamentContextBar";
-import { GENDER_LABEL, getSportLibraryItemById } from "../sportLibraryStore";
+import {
+  GENDER_LABEL,
+  getSportLibraryItemById,
+  hasCumulativeYellowCardRule,
+} from "../sportLibraryStore";
 import {
   getFitnessTournamentById,
+  resolveEffectiveSportRules,
   useActiveTournamentId,
   useFitnessTournaments,
 } from "../tournamentStore";
@@ -16,6 +21,7 @@ import {
   deleteStageFromUnit,
   generateMatchesForStage,
   pickSampledPlayersForTeam,
+  updateStageDisciplineReset,
   updateStageFormat,
   updateStageSamplingRule,
   useWorkflowData,
@@ -99,6 +105,14 @@ export function FitnessStagesPage() {
   const unitStages = workflow.stages.filter((s) => s.unitId === selectedUnitId);
   const unitTeams = workflow.teams.filter((t) => t.unitId === selectedUnitId && t.approved);
   const unitMatches = workflow.matches.filter((m) => m.unitId === selectedUnitId);
+  const effectiveUnitRules =
+    currentUnit && currentLib ? resolveEffectiveSportRules(currentUnit, currentLib) : undefined;
+  const showYellowClearNode = hasCumulativeYellowCardRule(effectiveUnitRules);
+  const defaultYellowClear = Boolean(
+    effectiveUnitRules?.disciplineRules.find(
+      (r) => r.enabled && r.scope === "TOURNAMENT" && r.eventCode === "YELLOW_CARD"
+    )?.resetOnStageChange
+  );
 
   const handlePreviewDraw = (stageId: string) => {
     const stage = unitStages.find((s) => s.id === stageId);
@@ -275,9 +289,10 @@ export function FitnessStagesPage() {
           </div>
         ) : (
           <div className="space-y-4">
-            {unitStages.map((stg) => {
+            {unitStages.map((stg, stgIdx) => {
               const stgMatches = unitMatches.filter((m) => m.stageId === stg.id);
               const meta = FORMAT_META[stg.format] ?? FORMAT_META.GROUP_ROUND_ROBIN;
+              const clearYellowChecked = stg.clearPendingYellowCardsOnEntry ?? defaultYellowClear;
 
               return (
                 <div key={stg.id} className="mp-subtle-panel space-y-4 p-4">
@@ -507,7 +522,11 @@ export function FitnessStagesPage() {
                                 })
                               }
                               className="w-16 rounded border px-2 py-1 text-center text-[12.5px]"
-                              style={{ borderColor: "var(--mp-border)" }}
+                              style={{
+                                backgroundColor: "var(--mp-card-bg)",
+                                borderColor: "var(--mp-border)",
+                                color: "var(--mp-text)",
+                              }}
                             />
                             <span>人</span>
                           </div>
@@ -528,6 +547,32 @@ export function FitnessStagesPage() {
                       )}
                     </div>
                   </div>
+
+                  {/* 跨阶段纪律衔接节点（仅非首阶段且启用跨场累计黄牌时展示） */}
+                  {stgIdx > 0 && showYellowClearNode && (
+                    <div
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-[12px]"
+                      style={{
+                        backgroundColor: "var(--mp-card-bg)",
+                        borderColor: "var(--mp-border)",
+                      }}
+                    >
+                      <label className="inline-flex cursor-pointer items-center gap-2 font-medium">
+                        <input
+                          type="checkbox"
+                          checked={clearYellowChecked}
+                          onChange={(e) =>
+                            updateStageDisciplineReset(stg.id, e.target.checked)
+                          }
+                          className="accent-[var(--mp-primary)]"
+                        />
+                        <span>进入本阶段前清零上一阶段未停赛黄牌</span>
+                      </label>
+                      <span className="text-[11px]" style={{ color: "var(--mp-text-muted)" }}>
+                        已触发的停赛（含上阶段末轮两黄停赛及红牌停赛）仍顺延至本阶段执行
+                      </span>
+                    </div>
+                  )}
                 </div>
               );
             })}

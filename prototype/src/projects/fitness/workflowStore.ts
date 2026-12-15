@@ -51,6 +51,8 @@ export interface WorkflowStage {
   groups: StageGroupAssignment[];
   advanceCountPerGroup: number;
   samplingRule: SamplingRule;
+  /** 进入本阶段前是否清零上一阶段未停赛累计黄牌（已触发的停赛仍顺延执行） */
+  clearPendingYellowCardsOnEntry?: boolean;
 }
 
 export interface WorkflowVenue {
@@ -817,6 +819,16 @@ export function updateStageSamplingRule(stageId: string, samplingRule: SamplingR
     ...storeState,
     stages: storeState.stages.map((s) =>
       s.id === stageId ? { ...s, samplingRule } : s
+    ),
+  };
+  notify();
+}
+
+export function updateStageDisciplineReset(stageId: string, clearOnEntry: boolean): void {
+  storeState = {
+    ...storeState,
+    stages: storeState.stages.map((s) =>
+      s.id === stageId ? { ...s, clearPendingYellowCardsOnEntry: clearOnEntry } : s
     ),
   };
   notify();

@@ -39,6 +39,16 @@ export type JudgeScoreAggregation = "TRIMMED_AVG" | "SIMPLE_AVG";
 /** 局分/盘分制外显单位（两级同构：乒羽排=局，网球=盘） */
 export type SetUnitLabel = "局" | "盘";
 
+export type MetricSortDirection = "ASC" | "DESC" | "RANGE";
+
+export type MetricAttemptRule = "BEST" | "AVG";
+
+export type TieRankMode = "SKIP" | "DENSE";
+
+export type PointsMode = "STANDARD" | "SET_SPLIT";
+
+export type HeadToHeadMode = "DIRECT" | "MINI_LEAGUE";
+
 /** 网球决胜盘规则 */
 export type DecidingSetMode = "SAME_AS_REGULAR" | "TIEBREAK_10_AT_DEUCE" | "SUPER_TIEBREAK_10";
 
@@ -46,6 +56,7 @@ export type KnockoutTieMode =
   | "PENALTIES"
   | "EXTRA_TIME_THEN_PENALTIES"
   | "EXTRA_TIME_ONLY"
+  | "EXTRA_TARGET_SCORE"
   | "HIGHEST_INDIVIDUAL"
   | "REMATCH"
   | "NONE";
@@ -57,9 +68,13 @@ export type DisciplineScope = "MATCH" | "PERIOD" | "TOURNAMENT";
 export type DisciplineEventCode =
   | "YELLOW_CARD"
   | "RED_CARD"
+  | "SECOND_YELLOW_RED"
+  | "DIRECT_RED"
+  | "FUTSAL_HALF_FOUL"
   | "PERSONAL_FOUL"
   | "UNSPORTSMANLIKE_FOUL"
   | "TEAM_PERIOD_FOUL"
+  | "BASKETBALL_3X3_FOUL"
   | "VOLLEYBALL_RED"
   | "VOLLEYBALL_EXPULSION";
 
@@ -67,9 +82,11 @@ export type DisciplineEventCode =
 export type DisciplineActionCode =
   | "SEND_OFF_AS_RED"
   | "SUSPEND_MATCHES"
+  | "TEN_METER_PENALTY"
   | "FOUL_OUT"
   | "EJECT_MATCH"
   | "TEAM_BONUS_FT"
+  | "TEAM_BONUS_3X3_FT"
   | "POINT_PENALTY";
 
 export interface CaptureTemplateDef {
@@ -103,8 +120,10 @@ export interface DisciplineRuleItem {
   /** 单场/单节基础规则必启不可关；跨场累计停赛规则可开关 */
   required: boolean;
   enabled: boolean;
-  /** 跨场规则：进入下一阶段（如小组赛→淘汰赛）是否自动清零 */
+  /** 跨场规则：进入下一阶段（如小组赛→淘汰赛）是否默认清零未停赛累计牌数 */
   resetOnStageChange?: boolean;
+  /** 红牌/严重驱逐停赛：任何情况下不可因跨阶段自动豁免 */
+  neverResetAcrossStage?: boolean;
   /** 单场两黄变一红等：该红牌判罚对应的两张黄牌是否不再重复计入跨场累计黄牌 */
   excludeFromCumulative?: boolean;
 }
@@ -115,9 +134,12 @@ export interface SportRules {
     inputSource: MetricInputSource;
     unit: string;
     precision: number;
-    sortDirection: "ASC" | "DESC";
+    sortDirection: MetricSortDirection;
     durationSec?: number;
     maxAttempts: number;
+    attemptRule?: MetricAttemptRule;
+    allowNegative?: boolean;
+    tieRankMode?: TieRankMode;
     aggregateMethod?: AggregateMethod;
     judgeConfig?: {
       maxScore: number;
@@ -137,6 +159,8 @@ export interface SportRules {
     minStartPlayers?: number;
     /** 是否有替补席/支持场上换人（用于区分双层混合配比） */
     allowSubstitution?: boolean;
+    /** 五人制红牌罚下后允许替补补齐人数的时间（分钟；留空=全场少打1人） */
+    redCardReentryMinutes?: number;
   };
   /** 记局分 / 盘分（两级同构：乒羽排=局，网球=盘）参数 */
   setRule?: {
@@ -153,6 +177,8 @@ export interface SportRules {
     tieBreakPoints?: number;
     /** 决胜盘特殊规则（仅网球） */
     decidingSetMode?: DecidingSetMode;
+    /** 网球无占先计分（No-Ad：40:40 一球定胜负） */
+    noAdScoring?: boolean;
     starterCount?: number;
     minStartPlayers?: number;
     /** 是否有替补席/支持场上换人（用于区分双层混合配比） */
@@ -164,13 +190,31 @@ export interface SportRules {
     pointsWin: number;
     pointsDraw: number;
     pointsLoss: number;
+    /** 弃权负场单独积分（如篮球/乒羽网/拔河正常负得 1 分、弃权负得 0 分） */
+    pointsForfeitLoss?: number;
+    /** 积分方式：标准胜平负积分 vs 排球 3-2-1-0 分差积分 */
+    pointsMode?: PointsMode;
+    splitWinFullPoints?: number;
+    splitWinDecidingPoints?: number;
+    splitLossDecidingPoints?: number;
+    splitLossFullPoints?: number;
     pointsNote?: string;
     tieBreakers: TieBreakerItem[];
+    /** 多队同分时相互战绩判定方式：直接胜负 vs 多队小循环 */
+    headToHeadMode?: HeadToHeadMode;
+    /** 红黄牌纪律分扣分权重（FIFA 口径默认 -1 / -3 / -4） */
+    fairPlayWeights?: {
+      yellow: number;
+      secondYellowRed: number;
+      directRed: number;
+    };
     knockoutTieMode: KnockoutTieMode;
     penaltyRounds?: number;
     extraPeriods?: number;
     extraPeriodMinutes?: number;
     preExtraBreakMinutes?: number;
+    /** 加时抢分目标分（如 FIBA 3x3 先得 2 分胜） */
+    extraTargetScore?: number;
     forfeit: ForfeitRuleConfig;
   };
   /** 按大项×竞赛模式自动带出的强参数化纪律规则 */
@@ -321,6 +365,7 @@ export const KNOCKOUT_TIE_LABEL: Record<KnockoutTieMode, string> = {
   PENALTIES: "直接点球决胜",
   EXTRA_TIME_THEN_PENALTIES: "先加时再点球",
   EXTRA_TIME_ONLY: "加时赛直至分胜负",
+  EXTRA_TARGET_SCORE: "加时抢分制（如先得 2 分胜）",
   HIGHEST_INDIVIDUAL: "比较单人最高成绩",
   REMATCH: "加赛一轮决胜",
   NONE: "无平局（局分制直接分胜负）",
@@ -328,16 +373,20 @@ export const KNOCKOUT_TIE_LABEL: Record<KnockoutTieMode, string> = {
 
 export const DISCIPLINE_SCOPE_LABEL: Record<DisciplineScope, string> = {
   MATCH: "单场",
-  PERIOD: "单节",
+  PERIOD: "单节/半场",
   TOURNAMENT: "跨场",
 };
 
 export const DISCIPLINE_EVENT_LABEL: Record<DisciplineEventCode, string> = {
   YELLOW_CARD: "黄牌",
   RED_CARD: "红牌",
+  SECOND_YELLOW_RED: "两黄变一红",
+  DIRECT_RED: "直接红牌",
+  FUTSAL_HALF_FOUL: "半场全队累计犯规",
   PERSONAL_FOUL: "个人犯规",
   UNSPORTSMANLIKE_FOUL: "违体 / 技术犯规",
-  TEAM_PERIOD_FOUL: "全队犯规",
+  TEAM_PERIOD_FOUL: "单节全队犯规",
+  BASKETBALL_3X3_FOUL: "全场全队犯规（3x3）",
   VOLLEYBALL_RED: "红牌",
   VOLLEYBALL_EXPULSION: "驱逐判罚",
 };
@@ -345,9 +394,13 @@ export const DISCIPLINE_EVENT_LABEL: Record<DisciplineEventCode, string> = {
 export const DISCIPLINE_EVENT_UNIT: Record<DisciplineEventCode, string> = {
   YELLOW_CARD: "张",
   RED_CARD: "张",
+  SECOND_YELLOW_RED: "次",
+  DIRECT_RED: "张",
+  FUTSAL_HALF_FOUL: "次",
   PERSONAL_FOUL: "次",
   UNSPORTSMANLIKE_FOUL: "次",
   TEAM_PERIOD_FOUL: "次",
+  BASKETBALL_3X3_FOUL: "次",
   VOLLEYBALL_RED: "张",
   VOLLEYBALL_EXPULSION: "次",
 };
@@ -355,10 +408,18 @@ export const DISCIPLINE_EVENT_UNIT: Record<DisciplineEventCode, string> = {
 export const DISCIPLINE_ACTION_LABEL: Record<DisciplineActionCode, string> = {
   SEND_OFF_AS_RED: "本场罚下（记 1 张红牌）",
   SUSPEND_MATCHES: "停赛",
+  TEN_METER_PENALTY: "后续犯规判 10 米大点球",
   FOUL_OUT: "犯满离场（可换人补齐）",
   EJECT_MATCH: "取消本场资格驱逐出场",
   TEAM_BONUS_FT: "对手罚球",
+  TEAM_BONUS_3X3_FT: "第 7–9 犯罚 2 球（第 10 犯起罚 2 球+球权）",
   POINT_PENALTY: "判失分并换发球",
+};
+
+export const DEFAULT_FAIR_PLAY_WEIGHTS = {
+  yellow: -1,
+  secondYellowRed: -3,
+  directRed: -4,
 };
 
 export function formatDisciplineRuleText(r: DisciplineRuleItem): string {
@@ -457,14 +518,21 @@ export function resolveSystemCaptureTool(
   return CAPTURE_TEMPLATES.TPL_GENERIC_SCORE;
 }
 
-/** 核心设计原理：根据「运动大项 × 竞赛模式」自动带出强参数化纪律规则 */
+export type DisciplineVariant =
+  | "futsal"
+  | "football_full"
+  | "basketball_5v5"
+  | "basketball_3x3";
+
+/** 核心设计原理：根据「运动大项 × 竞赛模式 × 细类特征」自动带出强参数化纪律规则 */
 export function createDefaultDisciplineRulesForCategory(
   sportCategory: SportCategory,
-  hasVersus: boolean
+  hasVersus: boolean,
+  variant?: DisciplineVariant
 ): DisciplineRuleItem[] {
   if (!hasVersus) return [];
   if (sportCategory === "足球") {
-    return [
+    const base: DisciplineRuleItem[] = [
       {
         id: "fb-r1",
         scope: "MATCH",
@@ -490,17 +558,76 @@ export function createDefaultDisciplineRulesForCategory(
       {
         id: "fb-r3",
         scope: "TOURNAMENT",
-        eventCode: "RED_CARD",
+        eventCode: "SECOND_YELLOW_RED",
         threshold: 1,
         actionCode: "SUSPEND_MATCHES",
         actionValue: 1,
         required: false,
         enabled: true,
-        resetOnStageChange: false,
+        neverResetAcrossStage: true,
+      },
+      {
+        id: "fb-r4",
+        scope: "TOURNAMENT",
+        eventCode: "DIRECT_RED",
+        threshold: 1,
+        actionCode: "SUSPEND_MATCHES",
+        actionValue: 1,
+        required: false,
+        enabled: true,
+        neverResetAcrossStage: true,
       },
     ];
+    if (variant === "futsal") {
+      base.push({
+        id: "fb-futsal-foul",
+        scope: "PERIOD",
+        eventCode: "FUTSAL_HALF_FOUL",
+        threshold: 5,
+        actionCode: "TEN_METER_PENALTY",
+        actionValue: 0,
+        required: true,
+        enabled: true,
+      });
+    }
+    return base;
   }
   if (sportCategory === "篮球") {
+    if (variant === "basketball_3x3") {
+      return [
+        {
+          id: "bb3-r1",
+          scope: "MATCH",
+          eventCode: "BASKETBALL_3X3_FOUL",
+          threshold: 6,
+          actionCode: "TEAM_BONUS_3X3_FT",
+          actionValue: 2,
+          required: true,
+          enabled: true,
+        },
+        {
+          id: "bb3-r2",
+          scope: "MATCH",
+          eventCode: "UNSPORTSMANLIKE_FOUL",
+          threshold: 2,
+          actionCode: "EJECT_MATCH",
+          actionValue: 0,
+          required: true,
+          enabled: true,
+        },
+        {
+          id: "bb3-r3",
+          scope: "TOURNAMENT",
+          eventCode: "UNSPORTSMANLIKE_FOUL",
+          threshold: 2,
+          actionCode: "SUSPEND_MATCHES",
+          actionValue: 1,
+          required: false,
+          enabled: false,
+          resetOnStageChange: true,
+        },
+      ];
+    }
     return [
       {
         id: "bb-r1",
@@ -566,11 +693,20 @@ export function createDefaultDisciplineRulesForCategory(
         actionValue: 1,
         required: false,
         enabled: false,
-        resetOnStageChange: false,
+        neverResetAcrossStage: true,
       },
     ];
   }
   return [];
+}
+
+/** 是否启用了跨场累计黄牌停赛规则（供阶段编排显示「未停赛黄牌清零节点」） */
+export function hasCumulativeYellowCardRule(rules?: SportRules): boolean {
+  return Boolean(
+    rules?.disciplineRules.some(
+      (r) => r.enabled && r.scope === "TOURNAMENT" && r.eventCode === "YELLOW_CARD"
+    )
+  );
 }
 
 export const NATIONAL_STANDARD_CORE_7_IDS = [
@@ -672,7 +808,7 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
     allowedGenders: ["MALE", "FEMALE", "MIXED", "OPEN"],
     isNationalStandard: false,
     enabled: true,
-    updatedAt: "2026-12-13 09:40",
+    updatedAt: "2026-12-15 19:55",
     rules: {
       duration: {
         periods: 2,
@@ -681,12 +817,15 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
         starterCount: 5,
         minStartPlayers: 3,
         allowSubstitution: true,
+        redCardReentryMinutes: 2,
       },
       versus: {
         allowDrawInRegular: true,
         pointsWin: 3,
         pointsDraw: 1,
         pointsLoss: 0,
+        pointsForfeitLoss: 0,
+        pointsMode: "STANDARD",
         tieBreakers: [
           { key: "head_to_head", label: "相互战绩", enabled: true },
           { key: "goal_diff", label: "净胜球", enabled: true },
@@ -694,6 +833,8 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
           { key: "fair_play", label: "红黄牌纪律分", enabled: true },
           { key: "draw", label: "抽签", enabled: true },
         ],
+        headToHeadMode: "MINI_LEAGUE",
+        fairPlayWeights: { ...DEFAULT_FAIR_PLAY_WEIGHTS },
         knockoutTieMode: "PENALTIES",
         penaltyRounds: 3,
         extraPeriods: 2,
@@ -706,7 +847,115 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
           keepLargerActual: true,
         },
       },
-      disciplineRules: createDefaultDisciplineRulesForCategory("足球", true),
+      disciplineRules: createDefaultDisciplineRulesForCategory("足球", true, "futsal"),
+    },
+  },
+  {
+    id: "football-8v8",
+    code: "STD-FB-8V8",
+    name: "八人制足球",
+    sportCategory: "足球",
+    source: "system",
+    applicableScenes: ["tournament", "exercise"],
+    scoringKind: "TIMED_SCORE",
+    participantUnit: "TEAM",
+    supportedPlayModes: ["HEAD_TO_HEAD_VS"],
+    allowedGenders: ["MALE", "FEMALE", "MIXED", "OPEN"],
+    isNationalStandard: false,
+    enabled: true,
+    updatedAt: "2026-12-15 19:55",
+    rules: {
+      duration: {
+        periods: 2,
+        periodMinutes: 25,
+        breakMinutes: 5,
+        starterCount: 8,
+        minStartPlayers: 5,
+        allowSubstitution: true,
+      },
+      versus: {
+        allowDrawInRegular: true,
+        pointsWin: 3,
+        pointsDraw: 1,
+        pointsLoss: 0,
+        pointsForfeitLoss: 0,
+        pointsMode: "STANDARD",
+        tieBreakers: [
+          { key: "head_to_head", label: "相互战绩", enabled: true },
+          { key: "goal_diff", label: "净胜球", enabled: true },
+          { key: "goals_for", label: "总进球", enabled: true },
+          { key: "fair_play", label: "红黄牌纪律分", enabled: true },
+          { key: "draw", label: "抽签", enabled: true },
+        ],
+        headToHeadMode: "MINI_LEAGUE",
+        fairPlayWeights: { ...DEFAULT_FAIR_PLAY_WEIGHTS },
+        knockoutTieMode: "PENALTIES",
+        penaltyRounds: 5,
+        extraPeriods: 2,
+        extraPeriodMinutes: 5,
+        preExtraBreakMinutes: 3,
+        forfeit: {
+          winnerScore: 3,
+          loserScore: 0,
+          scoreUnit: "球",
+          keepLargerActual: true,
+        },
+      },
+      disciplineRules: createDefaultDisciplineRulesForCategory("足球", true, "football_full"),
+    },
+  },
+  {
+    id: "football-11v11",
+    code: "STD-FB-11V11",
+    name: "十一人制足球",
+    sportCategory: "足球",
+    source: "system",
+    applicableScenes: ["tournament", "exercise"],
+    scoringKind: "TIMED_SCORE",
+    participantUnit: "TEAM",
+    supportedPlayModes: ["HEAD_TO_HEAD_VS"],
+    allowedGenders: ["MALE", "FEMALE", "OPEN"],
+    isNationalStandard: false,
+    enabled: true,
+    updatedAt: "2026-12-15 19:55",
+    rules: {
+      duration: {
+        periods: 2,
+        periodMinutes: 35,
+        breakMinutes: 10,
+        starterCount: 11,
+        minStartPlayers: 7,
+        allowSubstitution: true,
+      },
+      versus: {
+        allowDrawInRegular: true,
+        pointsWin: 3,
+        pointsDraw: 1,
+        pointsLoss: 0,
+        pointsForfeitLoss: 0,
+        pointsMode: "STANDARD",
+        tieBreakers: [
+          { key: "head_to_head", label: "相互战绩", enabled: true },
+          { key: "goal_diff", label: "净胜球", enabled: true },
+          { key: "goals_for", label: "总进球", enabled: true },
+          { key: "fair_play", label: "红黄牌纪律分", enabled: true },
+          { key: "draw", label: "抽签", enabled: true },
+        ],
+        headToHeadMode: "MINI_LEAGUE",
+        fairPlayWeights: { ...DEFAULT_FAIR_PLAY_WEIGHTS },
+        knockoutTieMode: "EXTRA_TIME_THEN_PENALTIES",
+        penaltyRounds: 5,
+        extraPeriods: 2,
+        extraPeriodMinutes: 10,
+        preExtraBreakMinutes: 5,
+        forfeit: {
+          winnerScore: 3,
+          loserScore: 0,
+          scoreUnit: "球",
+          keepLargerActual: true,
+        },
+      },
+      disciplineRules: createDefaultDisciplineRulesForCategory("足球", true, "football_full"),
     },
   },
   {
@@ -722,7 +971,7 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
     allowedGenders: ["MALE", "FEMALE", "MIXED", "OPEN"],
     isNationalStandard: false,
     enabled: true,
-    updatedAt: "2026-12-13 09:40",
+    updatedAt: "2026-12-15 19:55",
     rules: {
       duration: {
         periods: 4,
@@ -737,6 +986,8 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
         pointsWin: 2,
         pointsDraw: 0,
         pointsLoss: 1,
+        pointsForfeitLoss: 0,
+        pointsMode: "STANDARD",
         pointsNote: "篮球常规无平局，胜得 2 分、负得 1 分（弃权负得 0 分）",
         tieBreakers: [
           { key: "head_to_head", label: "相互战绩", enabled: true },
@@ -744,6 +995,7 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
           { key: "points_for", label: "总得分", enabled: true },
           { key: "draw", label: "抽签", enabled: true },
         ],
+        headToHeadMode: "MINI_LEAGUE",
         knockoutTieMode: "EXTRA_TIME_ONLY",
         extraPeriods: 1,
         extraPeriodMinutes: 5,
@@ -755,7 +1007,57 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
           keepLargerActual: true,
         },
       },
-      disciplineRules: createDefaultDisciplineRulesForCategory("篮球", true),
+      disciplineRules: createDefaultDisciplineRulesForCategory("篮球", true, "basketball_5v5"),
+    },
+  },
+  {
+    id: "basketball-3x3",
+    code: "STD-BB-3X3",
+    name: "三人制篮球",
+    sportCategory: "篮球",
+    source: "system",
+    applicableScenes: ["tournament", "exercise"],
+    scoringKind: "TIMED_SCORE",
+    participantUnit: "TEAM",
+    supportedPlayModes: ["HEAD_TO_HEAD_VS"],
+    allowedGenders: ["MALE", "FEMALE", "MIXED", "OPEN"],
+    isNationalStandard: false,
+    enabled: true,
+    updatedAt: "2026-12-15 19:55",
+    rules: {
+      duration: {
+        periods: 1,
+        periodMinutes: 10,
+        breakMinutes: 0,
+        targetScoreCap: 21,
+        starterCount: 3,
+        minStartPlayers: 3,
+        allowSubstitution: true,
+      },
+      versus: {
+        allowDrawInRegular: false,
+        pointsWin: 2,
+        pointsDraw: 0,
+        pointsLoss: 1,
+        pointsForfeitLoss: 0,
+        pointsMode: "STANDARD",
+        pointsNote: "10 分钟内先得 21 分即获胜；胜得 2 分、负得 1 分（弃权负得 0 分）",
+        tieBreakers: [
+          { key: "head_to_head", label: "相互战绩", enabled: true },
+          { key: "points_for", label: "场均得分", enabled: true },
+          { key: "draw", label: "抽签", enabled: true },
+        ],
+        headToHeadMode: "MINI_LEAGUE",
+        knockoutTieMode: "EXTRA_TARGET_SCORE",
+        extraTargetScore: 2,
+        forfeit: {
+          winnerScore: 21,
+          loserScore: 0,
+          scoreUnit: "分",
+          keepLargerActual: true,
+        },
+      },
+      disciplineRules: createDefaultDisciplineRulesForCategory("篮球", true, "basketball_3x3"),
     },
   },
   {
@@ -771,7 +1073,7 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
     allowedGenders: ["MALE", "FEMALE", "MIXED", "OPEN"],
     isNationalStandard: false,
     enabled: true,
-    updatedAt: "2026-12-13 09:40",
+    updatedAt: "2026-12-15 19:55",
     rules: {
       setRule: {
         unitLabel: "局",
@@ -788,7 +1090,13 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
         pointsWin: 3,
         pointsDraw: 0,
         pointsLoss: 0,
-        pointsNote: "3 局 2 胜制：2:0 胜得 3 分负 0 分；2:1 胜得 2 分负 1 分",
+        pointsForfeitLoss: 0,
+        pointsMode: "SET_SPLIT",
+        splitWinFullPoints: 3,
+        splitWinDecidingPoints: 2,
+        splitLossDecidingPoints: 1,
+        splitLossFullPoints: 0,
+        pointsNote: "3 局 2 胜制分差积分：2:0 胜得 3 分负 0 分；2:1 胜得 2 分负 1 分（弃权负 0 分）",
         tieBreakers: [
           { key: "wins", label: "胜场数", enabled: true },
           { key: "points", label: "积分", enabled: true },
@@ -796,11 +1104,124 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
           { key: "point_ratio", label: "小分比（Z值）", enabled: true },
           { key: "draw", label: "抽签", enabled: true },
         ],
+        headToHeadMode: "MINI_LEAGUE",
         knockoutTieMode: "NONE",
         forfeit: {
           winnerScore: 2,
           loserScore: 0,
           scoreUnit: "局（每局 25:0）",
+          keepLargerActual: false,
+        },
+      },
+      disciplineRules: createDefaultDisciplineRulesForCategory("排球", true),
+    },
+  },
+  {
+    id: "volleyball-air-5v5",
+    code: "STD-VB-AIR5",
+    name: "气排球（五人制）",
+    sportCategory: "排球",
+    source: "system",
+    applicableScenes: ["tournament", "exercise"],
+    scoringKind: "SET_SCORE",
+    participantUnit: "TEAM",
+    supportedPlayModes: ["HEAD_TO_HEAD_VS"],
+    allowedGenders: ["MALE", "FEMALE", "MIXED", "OPEN"],
+    isNationalStandard: false,
+    enabled: true,
+    updatedAt: "2026-12-15 19:55",
+    rules: {
+      setRule: {
+        unitLabel: "局",
+        bestOfSets: 3,
+        pointsPerSet: 21,
+        decidingSetPoints: 15,
+        winByTwo: true,
+        starterCount: 5,
+        minStartPlayers: 5,
+        allowSubstitution: true,
+      },
+      versus: {
+        allowDrawInRegular: false,
+        pointsWin: 3,
+        pointsDraw: 0,
+        pointsLoss: 0,
+        pointsForfeitLoss: 0,
+        pointsMode: "SET_SPLIT",
+        splitWinFullPoints: 3,
+        splitWinDecidingPoints: 2,
+        splitLossDecidingPoints: 1,
+        splitLossFullPoints: 0,
+        pointsNote: "3 局 2 胜制分差积分：2:0 胜得 3 分负 0 分；2:1 胜得 2 分负 1 分（弃权负 0 分）",
+        tieBreakers: [
+          { key: "wins", label: "胜场数", enabled: true },
+          { key: "points", label: "积分", enabled: true },
+          { key: "set_ratio", label: "胜局比（C值）", enabled: true },
+          { key: "point_ratio", label: "小分比（Z值）", enabled: true },
+          { key: "draw", label: "抽签", enabled: true },
+        ],
+        headToHeadMode: "MINI_LEAGUE",
+        knockoutTieMode: "NONE",
+        forfeit: {
+          winnerScore: 2,
+          loserScore: 0,
+          scoreUnit: "局（每局 21:0）",
+          keepLargerActual: false,
+        },
+      },
+      disciplineRules: createDefaultDisciplineRulesForCategory("排球", true),
+    },
+  },
+  {
+    id: "volleyball-4v4",
+    code: "STD-VB-4V4",
+    name: "四人制校园排球",
+    sportCategory: "排球",
+    source: "system",
+    applicableScenes: ["tournament", "exercise"],
+    scoringKind: "SET_SCORE",
+    participantUnit: "TEAM",
+    supportedPlayModes: ["HEAD_TO_HEAD_VS"],
+    allowedGenders: ["MALE", "FEMALE", "MIXED", "OPEN"],
+    isNationalStandard: false,
+    enabled: true,
+    updatedAt: "2026-12-15 19:55",
+    rules: {
+      setRule: {
+        unitLabel: "局",
+        bestOfSets: 3,
+        pointsPerSet: 21,
+        decidingSetPoints: 15,
+        winByTwo: true,
+        starterCount: 4,
+        minStartPlayers: 4,
+        allowSubstitution: true,
+      },
+      versus: {
+        allowDrawInRegular: false,
+        pointsWin: 3,
+        pointsDraw: 0,
+        pointsLoss: 0,
+        pointsForfeitLoss: 0,
+        pointsMode: "SET_SPLIT",
+        splitWinFullPoints: 3,
+        splitWinDecidingPoints: 2,
+        splitLossDecidingPoints: 1,
+        splitLossFullPoints: 0,
+        pointsNote: "小学低学段 4v4 赛制：2:0 胜得 3 分负 0 分；2:1 胜得 2 分负 1 分",
+        tieBreakers: [
+          { key: "wins", label: "胜场数", enabled: true },
+          { key: "points", label: "积分", enabled: true },
+          { key: "set_ratio", label: "胜局比（C值）", enabled: true },
+          { key: "point_ratio", label: "小分比（Z值）", enabled: true },
+          { key: "draw", label: "抽签", enabled: true },
+        ],
+        headToHeadMode: "MINI_LEAGUE",
+        knockoutTieMode: "NONE",
+        forfeit: {
+          winnerScore: 2,
+          loserScore: 0,
+          scoreUnit: "局（每局 21:0）",
           keepLargerActual: false,
         },
       },
@@ -820,7 +1241,7 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
     allowedGenders: ["MALE", "FEMALE", "OPEN"],
     isNationalStandard: false,
     enabled: true,
-    updatedAt: "2026-12-13 09:40",
+    updatedAt: "2026-12-15 19:55",
     rules: {
       setRule: {
         unitLabel: "局",
@@ -834,6 +1255,8 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
         pointsWin: 2,
         pointsDraw: 0,
         pointsLoss: 1,
+        pointsForfeitLoss: 0,
+        pointsMode: "STANDARD",
         pointsNote: "局分制常规无平局，胜得 2 分、负得 1 分（弃权负得 0 分）",
         tieBreakers: [
           { key: "head_to_head", label: "相互战绩", enabled: true },
@@ -841,6 +1264,153 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
           { key: "point_diff", label: "净胜小分", enabled: true },
           { key: "draw", label: "抽签", enabled: true },
         ],
+        headToHeadMode: "MINI_LEAGUE",
+        knockoutTieMode: "NONE",
+        forfeit: {
+          winnerScore: 2,
+          loserScore: 0,
+          scoreUnit: "局",
+          keepLargerActual: false,
+        },
+      },
+      disciplineRules: [],
+    },
+  },
+  {
+    id: "tt-doubles",
+    code: "STD-TT-2V2",
+    name: "乒乓球双打",
+    sportCategory: "乒乓球",
+    source: "system",
+    applicableScenes: ["tournament", "exercise"],
+    scoringKind: "SET_SCORE",
+    participantUnit: "PAIR",
+    supportedPlayModes: ["HEAD_TO_HEAD_VS"],
+    allowedGenders: ["MALE", "FEMALE", "MIXED", "OPEN"],
+    isNationalStandard: false,
+    enabled: true,
+    updatedAt: "2026-12-15 19:55",
+    rules: {
+      setRule: {
+        unitLabel: "局",
+        bestOfSets: 3,
+        pointsPerSet: 11,
+        decidingSetPoints: 11,
+        winByTwo: true,
+      },
+      versus: {
+        allowDrawInRegular: false,
+        pointsWin: 2,
+        pointsDraw: 0,
+        pointsLoss: 1,
+        pointsForfeitLoss: 0,
+        pointsMode: "STANDARD",
+        pointsNote: "双打 3 局 2 胜制，胜得 2 分、负得 1 分（弃权负得 0 分）",
+        tieBreakers: [
+          { key: "head_to_head", label: "相互战绩", enabled: true },
+          { key: "set_diff", label: "净胜局", enabled: true },
+          { key: "point_diff", label: "净胜小分", enabled: true },
+          { key: "draw", label: "抽签", enabled: true },
+        ],
+        headToHeadMode: "MINI_LEAGUE",
+        knockoutTieMode: "NONE",
+        forfeit: {
+          winnerScore: 2,
+          loserScore: 0,
+          scoreUnit: "局",
+          keepLargerActual: false,
+        },
+      },
+      disciplineRules: [],
+    },
+  },
+  {
+    id: "badminton-singles",
+    code: "STD-BD-1V1",
+    name: "羽毛球单打",
+    sportCategory: "羽毛球",
+    source: "system",
+    applicableScenes: ["tournament", "exercise"],
+    scoringKind: "SET_SCORE",
+    participantUnit: "INDIVIDUAL",
+    supportedPlayModes: ["HEAD_TO_HEAD_VS"],
+    allowedGenders: ["MALE", "FEMALE", "OPEN"],
+    isNationalStandard: false,
+    enabled: true,
+    updatedAt: "2026-12-15 19:55",
+    rules: {
+      setRule: {
+        unitLabel: "局",
+        bestOfSets: 3,
+        pointsPerSet: 21,
+        decidingSetPoints: 21,
+        winByTwo: true,
+        maxPointsCap: 30,
+      },
+      versus: {
+        allowDrawInRegular: false,
+        pointsWin: 2,
+        pointsDraw: 0,
+        pointsLoss: 1,
+        pointsForfeitLoss: 0,
+        pointsMode: "STANDARD",
+        pointsNote: "21 分每球得分制，29 平 30 分封顶；胜得 2 分、负得 1 分（弃权负 0 分）",
+        tieBreakers: [
+          { key: "head_to_head", label: "相互战绩", enabled: true },
+          { key: "set_diff", label: "净胜局", enabled: true },
+          { key: "point_diff", label: "净胜小分", enabled: true },
+          { key: "draw", label: "抽签", enabled: true },
+        ],
+        headToHeadMode: "MINI_LEAGUE",
+        knockoutTieMode: "NONE",
+        forfeit: {
+          winnerScore: 2,
+          loserScore: 0,
+          scoreUnit: "局",
+          keepLargerActual: false,
+        },
+      },
+      disciplineRules: [],
+    },
+  },
+  {
+    id: "badminton-doubles",
+    code: "STD-BD-2V2",
+    name: "羽毛球双打",
+    sportCategory: "羽毛球",
+    source: "system",
+    applicableScenes: ["tournament", "exercise"],
+    scoringKind: "SET_SCORE",
+    participantUnit: "PAIR",
+    supportedPlayModes: ["HEAD_TO_HEAD_VS"],
+    allowedGenders: ["MALE", "FEMALE", "MIXED", "OPEN"],
+    isNationalStandard: false,
+    enabled: true,
+    updatedAt: "2026-12-15 19:55",
+    rules: {
+      setRule: {
+        unitLabel: "局",
+        bestOfSets: 3,
+        pointsPerSet: 21,
+        decidingSetPoints: 21,
+        winByTwo: true,
+        maxPointsCap: 30,
+      },
+      versus: {
+        allowDrawInRegular: false,
+        pointsWin: 2,
+        pointsDraw: 0,
+        pointsLoss: 1,
+        pointsForfeitLoss: 0,
+        pointsMode: "STANDARD",
+        pointsNote: "双打 21 分制（29 平 30 分封顶），胜得 2 分、负得 1 分（弃权负 0 分）",
+        tieBreakers: [
+          { key: "head_to_head", label: "相互战绩", enabled: true },
+          { key: "set_diff", label: "净胜局", enabled: true },
+          { key: "point_diff", label: "净胜小分", enabled: true },
+          { key: "draw", label: "抽签", enabled: true },
+        ],
+        headToHeadMode: "MINI_LEAGUE",
         knockoutTieMode: "NONE",
         forfeit: {
           winnerScore: 2,
@@ -915,7 +1485,7 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
     allowedGenders: ["MALE", "FEMALE", "OPEN"],
     isNationalStandard: false,
     enabled: true,
-    updatedAt: "2026-12-13 13:55",
+    updatedAt: "2026-12-15 19:55",
     rules: {
       setRule: {
         unitLabel: "盘",
@@ -926,12 +1496,15 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
         tieBreakAt: 6,
         tieBreakPoints: 7,
         decidingSetMode: "SUPER_TIEBREAK_10",
+        noAdScoring: true,
       },
       versus: {
         allowDrawInRegular: false,
         pointsWin: 2,
         pointsDraw: 0,
         pointsLoss: 1,
+        pointsForfeitLoss: 0,
+        pointsMode: "STANDARD",
         pointsNote: "盘分制常规无平局；决胜盘直接超级抢十在循环赛净胜局中记作 1:0 局",
         tieBreakers: [
           { key: "head_to_head", label: "相互战绩", enabled: true },
@@ -940,6 +1513,60 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
           { key: "tiebreak_point_diff", label: "净胜抢七小分", enabled: true },
           { key: "draw", label: "抽签", enabled: true },
         ],
+        headToHeadMode: "MINI_LEAGUE",
+        knockoutTieMode: "NONE",
+        forfeit: {
+          winnerScore: 2,
+          loserScore: 0,
+          scoreUnit: "盘",
+          keepLargerActual: false,
+        },
+      },
+      disciplineRules: [],
+    },
+  },
+  {
+    id: "tennis-doubles",
+    code: "STD-TN-2V2",
+    name: "网球双打",
+    sportCategory: "网球",
+    source: "system",
+    applicableScenes: ["tournament", "exercise"],
+    scoringKind: "SET_SCORE",
+    participantUnit: "PAIR",
+    supportedPlayModes: ["HEAD_TO_HEAD_VS"],
+    allowedGenders: ["MALE", "FEMALE", "MIXED", "OPEN"],
+    isNationalStandard: false,
+    enabled: true,
+    updatedAt: "2026-12-15 19:55",
+    rules: {
+      setRule: {
+        unitLabel: "盘",
+        bestOfSets: 3,
+        pointsPerSet: 6,
+        decidingSetPoints: 6,
+        winByTwo: true,
+        tieBreakAt: 6,
+        tieBreakPoints: 7,
+        decidingSetMode: "SUPER_TIEBREAK_10",
+        noAdScoring: true,
+      },
+      versus: {
+        allowDrawInRegular: false,
+        pointsWin: 2,
+        pointsDraw: 0,
+        pointsLoss: 1,
+        pointsForfeitLoss: 0,
+        pointsMode: "STANDARD",
+        pointsNote: "双打推荐无占先（No-Ad）与决胜盘超级抢十，胜得 2 分、负得 1 分（弃权负 0 分）",
+        tieBreakers: [
+          { key: "head_to_head", label: "相互战绩", enabled: true },
+          { key: "set_diff", label: "净胜盘", enabled: true },
+          { key: "game_diff", label: "净胜局", enabled: true },
+          { key: "tiebreak_point_diff", label: "净胜抢七小分", enabled: true },
+          { key: "draw", label: "抽签", enabled: true },
+        ],
+        headToHeadMode: "MINI_LEAGUE",
         knockoutTieMode: "NONE",
         forfeit: {
           winnerScore: 2,
@@ -964,7 +1591,7 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
     allowedGenders: ["MALE", "FEMALE", "MIXED", "OPEN"],
     isNationalStandard: false,
     enabled: true,
-    updatedAt: "2026-12-13 15:15",
+    updatedAt: "2026-12-15 19:55",
     rules: {
       setRule: {
         unitLabel: "局",
@@ -981,12 +1608,15 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
         pointsWin: 2,
         pointsDraw: 0,
         pointsLoss: 1,
+        pointsForfeitLoss: 0,
+        pointsMode: "STANDARD",
         pointsNote: "3 局 2 胜制直接分胜负，胜得 2 分、负得 1 分（弃权负得 0 分）",
         tieBreakers: [
           { key: "head_to_head", label: "相互战绩", enabled: true },
           { key: "set_diff", label: "净胜局", enabled: true },
           { key: "draw", label: "抽签", enabled: true },
         ],
+        headToHeadMode: "MINI_LEAGUE",
         knockoutTieMode: "NONE",
         forfeit: {
           winnerScore: 2,
@@ -1011,13 +1641,13 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
     allowedGenders: ["MALE", "FEMALE", "OPEN"],
     isNationalStandard: true,
     enabled: true,
-    updatedAt: "2026-12-13 15:15",
+    updatedAt: "2026-12-15 19:55",
     rules: {
       metric: {
         inputSource: "MEASURED",
         unit: "kg/m²",
         precision: 1,
-        sortDirection: "DESC",
+        sortDirection: "RANGE",
         maxAttempts: 1,
       },
       disciplineRules: [],
@@ -1036,7 +1666,7 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
     allowedGenders: ["MALE", "FEMALE", "OPEN"],
     isNationalStandard: true,
     enabled: true,
-    updatedAt: "2026-12-13 15:15",
+    updatedAt: "2026-12-15 19:55",
     rules: {
       metric: {
         inputSource: "MEASURED",
@@ -1044,6 +1674,8 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
         precision: 0,
         sortDirection: "DESC",
         maxAttempts: 2,
+        attemptRule: "BEST",
+        tieRankMode: "SKIP",
       },
       disciplineRules: [],
     },
@@ -1096,6 +1728,9 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
         precision: 1,
         sortDirection: "DESC",
         maxAttempts: 2,
+        attemptRule: "BEST",
+        allowNegative: true,
+        tieRankMode: "SKIP",
         aggregateMethod: "AVG",
       },
       versus: createMetricVersus(),
@@ -1178,6 +1813,8 @@ const INITIAL_LIBRARY_ITEMS: SportLibraryItem[] = [
         precision: 0,
         sortDirection: "DESC",
         maxAttempts: 3,
+        attemptRule: "BEST",
+        tieRankMode: "SKIP",
         aggregateMethod: "AVG",
       },
       versus: createMetricVersus(),
@@ -1309,7 +1946,12 @@ export function formatRuleSummary(item: SportLibraryItem): string {
     if (m.unit === "kg/m²") {
       return "kg/m² · 区间达标（国标）";
     }
-    const dir = m.sortDirection === "ASC" ? "越小越优" : "越大越优";
+    const dir =
+      m.sortDirection === "RANGE"
+        ? "区间达标"
+        : m.sortDirection === "ASC"
+        ? "越小越优"
+        : "越大越优";
     const sec = m.durationSec ? `${m.durationSec}秒 · ` : "";
     return `${sec}${m.unit} · ${dir}`;
   }
