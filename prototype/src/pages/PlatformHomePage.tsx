@@ -8,18 +8,16 @@ import {
   Smartphone,
   Trophy,
 } from "lucide-react";
-import homeCoverFitness from "@/assets/home-cover-fitness.jpg";
 import homeCoverFootball from "@/assets/home-cover-football.jpg";
 import homeCoverMaster from "@/assets/home-cover-master.jpg";
 import huoliLogo from "@/assets/huoli-logo.svg";
-import { ACTIVE_PROJECTS, PROJECTS, type ProjectId } from "@/platform/registry";
+import { HOME_PROJECTS, PROJECTS, type ProjectId } from "@/platform/registry";
 import { MasterThemeToggle } from "@/projects/master-platform/MasterThemeToggle";
 import { MENU_GROUPS, MENU_ITEMS } from "@/projects/master-platform/menuData";
 import "@/projects/master-platform/masterPlatform.css";
 
 const COVER_IMAGE_MAP: Partial<Record<ProjectId, string>> = {
   football: homeCoverFootball,
-  fitness: homeCoverFitness,
 };
 
 export function PlatformHomePage() {
@@ -52,9 +50,9 @@ export function PlatformHomePage() {
 
       {/* 简约封面卡片画布 */}
       <main className="flex-1 px-5 py-8">
-        <div className="mx-auto max-w-[1160px] space-y-6">
-          {/* 3 列等高简约卡片 */}
-          <div className="grid gap-5 md:grid-cols-3">
+        <div className="mx-auto max-w-[920px] space-y-6">
+          {/* 2 列等高简约卡片 */}
+          <div className="grid gap-5 md:grid-cols-2">
             {/* 卡片 1：赛事总平台原型设计（首位） */}
             <article className="mp-card mp-card-hover group flex flex-col overflow-hidden">
               <button
@@ -119,8 +117,8 @@ export function PlatformHomePage() {
               </div>
             </article>
 
-            {/* 卡片 2 & 3：现有独立专项原型（足球 & 体测） */}
-            {ACTIVE_PROJECTS.map((proj) => {
+            {/* 卡片 2：公开展示独立专项原型（足球） */}
+            {HOME_PROJECTS.map((proj) => {
               const coverSrc = COVER_IMAGE_MAP[proj.id];
               const subLinks: {
                 label: string;

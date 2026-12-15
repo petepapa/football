@@ -13,6 +13,7 @@ export interface ProjectDefinition {
   shortName: string;
   tagline: string;
   status: ProjectStatus;
+  hiddenOnHome?: boolean;
   basePath: string;
   pcEntry: string;
   mobileEntry: string;
@@ -64,6 +65,7 @@ export const PROJECTS: ProjectDefinition[] = [
     shortName: "体测联赛",
     tagline: "把国家体质健康标准测试用「班级赛」组织完成：一次测试，同时产出上报数据与联赛成绩",
     status: "active",
+    hiddenOnHome: true,
     basePath: "/fitness",
     pcEntry: "/fitness/page/tournament",
     mobileEntry: "/fitness/mobile",
@@ -155,6 +157,7 @@ export const PROJECTS: ProjectDefinition[] = [
 ];
 
 export const ACTIVE_PROJECTS = PROJECTS.filter((p) => p.status === "active");
+export const HOME_PROJECTS = ACTIVE_PROJECTS.filter((p) => !p.hiddenOnHome);
 
 export function getProjectByPathname(pathname: string): ProjectDefinition | undefined {
   return PROJECTS.find(
