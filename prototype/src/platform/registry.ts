@@ -19,6 +19,10 @@ export interface ProjectDefinition {
   portalEntry?: string;
   docsEntry: string;
   qaEntry?: string;
+  pcLabel?: string;
+  mobileLabel?: string;
+  docsLabel?: string;
+  qaLabel?: string;
   schoolDemo: string;
   version: string;
   accentColor: string;
@@ -61,14 +65,19 @@ export const PROJECTS: ProjectDefinition[] = [
     tagline: "把国家体质健康标准测试用「班级赛」组织完成：一次测试，同时产出上报数据与联赛成绩",
     status: "active",
     basePath: "/fitness",
-    pcEntry: "/fitness/dashboard",
+    pcEntry: "/fitness/page/tournament",
     mobileEntry: "/fitness/mobile",
     docsEntry: "/fitness/docs",
+    qaEntry: "/fitness/qa",
+    pcLabel: "PC端",
+    mobileLabel: "移动端",
+    docsLabel: "PRD文档",
+    qaLabel: "问题速查",
     schoolDemo: "北京市第十五中学（高中部）· 2026-2027 学年",
     version: "V1.0",
-    accentColor: "sky",
+    accentColor: "blue",
     badgeClass:
-      "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300",
+      "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300",
     highlights: [
       "严格落实两条铁律与八条红线（健康指标不进榜 · 校际不排名）",
       "可复现分层随机抽样淘汰赛（10主力+6替补 · 相近性校验 · 轮空优先）",

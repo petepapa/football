@@ -1,9 +1,12 @@
 import type { MobileFlowDef, MobileScreenDef } from "./types";
 import { foundationScreens } from "./screens/FoundationScreens";
+import { homeDetailMobileScreens } from "./screens/HomeDetailMobileScreens";
 import { scheduleMobileScreens } from "./screens/ScheduleMobileScreens";
 
 const screenById = Object.fromEntries(
-  [...foundationScreens, ...scheduleMobileScreens].map((s) => [s.id, s])
+  [...foundationScreens, ...homeDetailMobileScreens, ...scheduleMobileScreens].map(
+    (s) => [s.id, s]
+  )
 );
 
 export const mobileFlows: MobileFlowDef[] = [
@@ -35,6 +38,19 @@ export const mobileFlows: MobileFlowDef[] = [
       screenById["F-02D"],
       screenById["F-05A"],
       screenById["F-05"],
+    ].filter(Boolean),
+  },
+  {
+    id: "flow-home-drilldown",
+    title: "泳道 3 · 首页钻取（设项与阶段 / 球队与运动员）",
+    subtitle:
+      "首页「设项」查全部设项与阶段并直达比赛/数据 · 「球队/运动员」分设项查球队、领队教练与名单",
+    platform: "app",
+    pcScope: "设项阶段（StageSetupPage）· 报名与花名册（RegistrationPage）",
+    screens: [
+      screenById["F-01A"],
+      screenById["F-01B"],
+      screenById["F-01C"],
     ].filter(Boolean),
   },
 ];

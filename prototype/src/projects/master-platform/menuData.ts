@@ -16,12 +16,34 @@ export interface RoleDefinition {
   consistencyNote: string;
 }
 
+export type ArchitectureMode = "longterm" | "shortterm";
+
+export type WorkspaceId = "event-center" | "academic-fitness" | "foundation";
+
 export type ChangeTag =
   | "名称纠偏"
   | "层级归并"
   | "排序前置"
   | "沉底归库"
+  | "冗余合并"
+  | "能力补齐"
   | "保持原位";
+
+export interface WorkspaceDefinition {
+  id: WorkspaceId;
+  order: number;
+  title: string;
+  shortTitle: string;
+  subtitle: string;
+  description: string;
+  targetUsers: string;
+}
+
+export interface InnerTabPreview {
+  label: string;
+  desc: string;
+  sourceHint: string;
+}
 
 export interface MenuGroupDefinition {
   id: string;
@@ -29,6 +51,7 @@ export interface MenuGroupDefinition {
   title: string;
   subtitle: string;
   layoutRationale: string;
+  workspaceId?: WorkspaceId;
 }
 
 export interface RoleAccessDetail {
@@ -41,6 +64,7 @@ export interface MenuItemDefinition {
   id: string;
   order: number;
   groupId: string;
+  workspaceId?: WorkspaceId;
   title: string;
   originalGroup: string;
   originalTitle: string;
@@ -48,6 +72,7 @@ export interface MenuItemDefinition {
   changeTags: ChangeTag[];
   summary: string;
   optimizationReason: string;
+  innerTabs?: InnerTabPreview[];
   roleAccess: Record<RoleId, RoleAccessDetail>;
 }
 
@@ -820,16 +845,831 @@ export const MENU_ITEMS: MenuItemDefinition[] = [
   },
 ];
 
+export const LONGTERM_WORKSPACES: WorkspaceDefinition[] = [
+  {
+    id: "event-center",
+    order: 1,
+    title: "赛事中心",
+    shortTitle: "赛事中心",
+    subtitle: "活动立项 → 报名准入 → 赛程编排 → 执裁榜单",
+    description:
+      "面向办赛全生命周期的独立工作台，左侧仅保留赛事相关的 4 大高频环节，彻底隔离校历课表、题库和用户运维干扰。",
+    targetUsers: "省市区赛事负责人、专员、校内办赛教师",
+  },
+  {
+    id: "academic-fitness",
+    order: 2,
+    title: "教务体测",
+    shortTitle: "教务体测",
+    subtitle: "校历排课 + 体质健康测试（与赛事解耦）",
+    description:
+      "承载日常体育教学与体质健康监测业务，与办赛工作台彻底解耦；省级等纯粹赛事统筹角色可自动隐藏本工作台。",
+    targetUsers: "学校体育教师、区县体测专员、教务管理员",
+  },
+  {
+    id: "foundation",
+    order: 3,
+    title: "基础管理",
+    shortTitle: "基础管理",
+    subtitle: "组织架构 + 人员权限 + 赛事标准库 + 运营内容",
+    description:
+      "沉淀全平台共用的学校班级学生主数据、专员与账号权限、设项/活动分类字典以及公告视频题库，按权限精准裁剪。",
+    targetUsers: "平台总控、各级管理员与学校学籍维护人员",
+  },
+];
+
+export const LONGTERM_GROUPS: MenuGroupDefinition[] = [
+  // 工作台 1：赛事中心 (4 组)
+  {
+    id: "lt-event-hub",
+    workspaceId: "event-center",
+    order: 1,
+    title: "赛事总控",
+    subtitle: "活动立项 → 赛事创建 → 学期计划",
+    layoutRationale:
+      "在「赛事中心」顶部确立活动与赛事的包含起点，把原位于侧边栏第 10 位的「比赛管理」正名为「赛事管理」并前置。",
+  },
+  {
+    id: "lt-registration",
+    workspaceId: "event-center",
+    order: 2,
+    title: "报名与准入",
+    subtitle: "代表队 → 报名与名单 → 保单参保",
+    layoutRationale:
+      "将线上分散且重名严重的「报名管理 + 参赛名单」与「保单进度 + 参保记录」各合并为单页多 Tab 视图，消除双轨割裂。",
+  },
+  {
+    id: "lt-arrangement",
+    workspaceId: "event-center",
+    order: 3,
+    title: "赛程编排",
+    subtitle: "场地时段 → 阶段落位 → 排期 → 对阵总览",
+    layoutRationale:
+      "按真实办赛动线排序：先建场地与时段资源池 → 再配置阶段与抽签 → 再自动排期 → 最后在「对阵与赛程表」总览。",
+  },
+  {
+    id: "lt-execution",
+    workspaceId: "event-center",
+    order: 4,
+    title: "执裁与榜单",
+    subtitle: "赛果录入 → 成绩与数据榜单",
+    layoutRationale:
+      "打通对抗类「赛果录入」与「成绩与榜单」，补齐线上 PC 端缺失的积分榜、射手榜/个人榜与领奖台展示能力。",
+  },
+
+  // 工作台 2：教务体测 (2 组)
+  {
+    id: "lt-academics",
+    workspaceId: "academic-fitness",
+    order: 5,
+    title: "教务排课",
+    subtitle: "校历基线 → 体育课程排课",
+    layoutRationale:
+      "从赛事主流程中解耦到「教务体测」独立工作台，日常教学与体育排课不再干扰办赛操作。",
+  },
+  {
+    id: "lt-fitness",
+    workspaceId: "academic-fitness",
+    order: 6,
+    title: "体质健康",
+    subtitle: "体测方案配置 → 体测成绩记录",
+    layoutRationale:
+      "与教务校历课程紧密相邻，形成校内体育课堂与体质测试闭环。",
+  },
+
+  // 工作台 3：基础管理 (4 组)
+  {
+    id: "lt-org",
+    workspaceId: "foundation",
+    order: 7,
+    title: "组织架构",
+    subtitle: "学校 → 年级 → 班级 → 学生",
+    layoutRationale:
+      "全平台共用的四级组织与学籍底座，为所有工作台提供标准单位与学生候选人数据。",
+  },
+  {
+    id: "lt-personnel",
+    workspaceId: "foundation",
+    order: 8,
+    title: "人员与权限",
+    subtitle: "赛事负责人 → 赛事专员 → 系统用户",
+    layoutRationale:
+      "把业务人员授权前置、系统运维账号置末，彻底消灭线上「人员管理」单子项折叠菜单。",
+  },
+  {
+    id: "lt-standards",
+    workspaceId: "foundation",
+    order: 9,
+    title: "赛事标准库",
+    subtitle: "设项模板库 + 活动类型配置",
+    layoutRationale:
+      "将标准字典沉底至「基础管理」，日常办赛教师无需面对全局只读/空置模板入口。",
+  },
+  {
+    id: "lt-ops",
+    workspaceId: "foundation",
+    order: 10,
+    title: "运营与内容",
+    subtitle: "公告与审核 + 大赛视频 + 题库",
+    layoutRationale:
+      "将原本孤立占位的「公告管理」「资源库」「题库管理」统一归并，公告列表与审核整合为页内双 Tab。",
+  },
+];
+
+export const LONGTERM_ITEMS: MenuItemDefinition[] = [
+  // ========== 工作台 1：赛事中心 (12 项) ==========
+  {
+    id: "lt-activity",
+    order: 1,
+    workspaceId: "event-center",
+    groupId: "lt-event-hub",
+    title: "活动管理",
+    originalGroup: "比赛设置",
+    originalTitle: "活动管理",
+    originalRoute: "/event/activity",
+    changeTags: ["层级归并", "排序前置"],
+    summary: "创建与维护顶层大型赛事活动（定义活动周期、主办方、赛段框架及活动关联设项）。",
+    optimizationReason:
+      "进入「赛事中心」后首位呈现，明确“活动 > 赛事 > 设项 > 比赛”的顶层包含起点。",
+    roleAccess: {
+      national_admin: access(true, "全国全部活动", "新建、复制、维护赛段及下钻创建赛事"),
+      provincial_manager: access(true, "本省辖区活动", "新建、复制、查看本省活动与赛段进度"),
+      district_admin: access(true, "本区县活动", "新建、复制、维护区域活动与设项范围"),
+      city_staff: access(false, "无独立活动管理权", "自动隐藏空列表入口，仅在赛事/报名筛选中选用已发布活动"),
+      school_teacher: access(false, "不展示", "校级教师直接从「赛事管理」查看受邀或校内赛事"),
+    },
+  },
+  {
+    id: "lt-tournament",
+    order: 2,
+    workspaceId: "event-center",
+    groupId: "lt-event-hub",
+    title: "赛事管理",
+    originalGroup: "比赛设置",
+    originalTitle: "比赛管理",
+    originalRoute: "/event/match",
+    changeTags: ["名称纠偏", "层级归并", "排序前置"],
+    summary: "在活动与赛段下创建赛事，关联并配置多个设项规则、报名时间、裁判设置及发布状态。",
+    optimizationReason:
+      "将线上「比赛管理」正名为「赛事管理」，消除与单场「比赛」重名，并紧随「活动管理」之后。",
+    roleAccess: {
+      national_admin: access(true, "全国全部赛事", "新建、编辑、发布、复制、查看详情与直达编排"),
+      provincial_manager: access(true, "本省辖区赛事", "新建、发布与督导本省各区县赛事"),
+      district_admin: access(true, "本区县赛事", "新建、配置设项、发布区级及校内赛事"),
+      city_staff: access(true, "辖区可见赛事", "只读查看赛事规程、设项配置与直达报名（隐藏新建）"),
+      school_teacher: access(true, "本校受邀/校内赛事", "查看赛事规程、报名进度与发起校内赛"),
+    },
+  },
+  {
+    id: "lt-plan",
+    order: 3,
+    workspaceId: "event-center",
+    groupId: "lt-event-hub",
+    title: "学期赛事计划",
+    originalGroup: "赛事计划（独立一级）",
+    originalTitle: "赛事计划",
+    originalRoute: "/event/scheduling",
+    changeTags: ["名称纠偏", "层级归并"],
+    summary: "按学校与学年学期统筹维护校内赛事计划清单与整体编排推进状态。",
+    optimizationReason:
+      "吸收线上独立一级菜单「赛事计划」，归入「赛事总控」并规范命名为「学期赛事计划」。",
+    roleAccess: {
+      national_admin: access(true, "全国学期计划", "查看、新建与维护各校学期赛事计划"),
+      provincial_manager: access(true, "本省学校计划", "查看与统筹本省学校学期赛事计划"),
+      district_admin: access(true, "本区县学校计划", "新建与维护区域内学校学期赛事计划"),
+      city_staff: access(true, "授权学校计划", "查看与协助维护授权学校学期赛事计划"),
+      school_teacher: access(true, "本校学期计划", "维护并执行本校学期赛事计划"),
+    },
+  },
+  {
+    id: "lt-teams",
+    order: 4,
+    workspaceId: "event-center",
+    groupId: "lt-registration",
+    title: "参赛队伍",
+    originalGroup: "参赛队伍（独立一级）",
+    originalTitle: "参赛队伍",
+    originalRoute: "/competition/teams",
+    changeTags: ["层级归并", "排序前置"],
+    summary: "按活动 → 赛事 → 设项建立班级/校级参赛代表队（兼容球类球队与运动会代表队），维护简称、队色与种子标识。",
+    optimizationReason:
+      "从散落一级菜单收口至「报名与准入」第 1 位，先建队伍、再录名单、再核保。",
+    roleAccess: {
+      national_admin: access(true, "全量参赛队伍", "添加球队/代表队、设种子、查看有效报名人数"),
+      provincial_manager: access(true, "本省参赛队伍", "查看、审核本省各校代表队与种子设置"),
+      district_admin: access(true, "本区县参赛队伍", "建队、设种子与审核参赛资格"),
+      city_staff: access(true, "授权学校队伍", "按班级建队、设种子与维护领队教练"),
+      school_teacher: access(true, "本校参赛队伍", "为本校班级生成参赛队并维护简称/队色"),
+    },
+  },
+  {
+    id: "lt-registration-unified",
+    order: 5,
+    workspaceId: "event-center",
+    groupId: "lt-registration",
+    title: "报名与名单",
+    originalGroup: "报名管理（一级） + 比赛设置/参赛名单",
+    originalTitle: "报名管理 + 参赛名单",
+    originalRoute: "/competition/registration-manage & /event-record/registration",
+    changeTags: ["冗余合并", "层级归并", "排序前置"],
+    summary: "把按队伍批量选人与全量人员明细台账整合在同一页面内切换，消除线上两个报名入口各自为政的困惑。",
+    optimizationReason:
+      "线上「报名管理」与「比赛设置 > 参赛名单」本质是同一批报名数据的两个视角，中长期合并为单页多 Tab，统一报名、导入、导出与打印入口。",
+    innerTabs: [
+      {
+        label: "按队伍报名视图",
+        desc: "按活动 / 赛事 / 设项列出参赛队伍，支持从同班级勾选队员、配置球衣号、场上位置与队长标记，实时核验人数上下限。",
+        sourceHint: "承接原「报名管理」(/competition/registration-manage)",
+      },
+      {
+        label: "全量人员名单视图",
+        desc: "跨队伍检索已报名学生明细（参赛编号、班级、性别、报名方式、成绩状态），支持单人取消报名或调整。",
+        sourceHint: "承接原「比赛设置 > 参赛名单」(/event-record/registration)",
+      },
+      {
+        label: "批量导入与打印",
+        desc: "提供单队模板导入、全量名单 Excel 导出与赛事秩序册名单一键打印。",
+        sourceHint: "统一两端导入/导出/打印操作入口",
+      },
+    ],
+    roleAccess: {
+      national_admin: access(true, "全量报名与名单", "队伍报名、全量检索、导入、导出与打印"),
+      provincial_manager: access(true, "本省报名与名单", "查看与审核本省队伍报名、导出汇总名单"),
+      district_admin: access(true, "本区县报名与名单", "审核区县报名、导出与打印赛事名单"),
+      city_staff: access(true, "授权学校报名", "新增队员、球衣队长设置、单队导入与打印名单"),
+      school_teacher: access(true, "本校报名与名单", "为本校队伍选人报名、查看与打印本校参赛名单"),
+    },
+  },
+  {
+    id: "lt-insurance-unified",
+    order: 6,
+    workspaceId: "event-center",
+    groupId: "lt-registration",
+    title: "保单与参保",
+    originalGroup: "保险管理",
+    originalTitle: "保单提交进度 + 参保记录",
+    originalRoute: "/event-record/insurance/progress & /record",
+    changeTags: ["冗余合并", "层级归并"],
+    summary: "将保单提交统计看板、个人参保明细与知情同意/肖像授权状态整合为报名准入核验中心。",
+    optimizationReason:
+      "保险核验是报名的伴生校验，合并原「保险管理」下的两个页面并归入「报名与准入」，避免老师办完报名再去菜单底部另找保险模块。",
+    innerTabs: [
+      {
+        label: "提交进度监控",
+        desc: "按活动与学校/班级统计应提交、已提交、未提交人数与完成率预警。",
+        sourceHint: "承接原「保险管理 > 保单提交进度」(/event-record/insurance/progress)",
+      },
+      {
+        label: "学生参保明细",
+        desc: "按学生姓名或证件号查询具体保单方式、生效状态及保险截止日期。",
+        sourceHint: "承接原「保险管理 > 参保记录」(/event-record/insurance/record)",
+      },
+      {
+        label: "知情与肖像授权",
+        desc: "集中查看参赛知情同意书与肖像授权电子签署状态，支持一键催交未完成名单。",
+        sourceHint: "聚合两页共有的知情同意 / 肖像授权字段",
+      },
+    ],
+    roleAccess: {
+      national_admin: access(true, "全国参保与授权", "监控进度、核验保单明细与汇总统计"),
+      provincial_manager: access(true, "本省参保与授权", "查看本省各校保单与授权提交进度"),
+      district_admin: access(true, "本区县参保核验", "督促区县未交保单学校补齐准入材料"),
+      city_staff: access(true, "授权学校核验", "跟踪所负责学校保单进度与核对参保记录"),
+      school_teacher: access(true, "本校参保情况", "查看本校缺漏学生并协助提交保单/授权"),
+    },
+  },
+  {
+    id: "lt-resources",
+    order: 7,
+    workspaceId: "event-center",
+    groupId: "lt-arrangement",
+    title: "场地与时段",
+    originalGroup: "赛程编排",
+    originalTitle: "场地与时段",
+    originalRoute: "/competition/arrangement/resources",
+    changeTags: ["排序前置"],
+    summary: "维护学校/校区的开放方案、可用场地（兼容人制）、开放时段及常规比赛日，提供排期资源池。",
+    optimizationReason:
+      "组内从第 3 位提至第 1 位，体现“先定场地与开放时段，再建阶段与排期”的实操顺序。",
+    roleAccess: {
+      national_admin: access(true, "全国场地时段", "新增校区、方案、场地、开放时段与绑定"),
+      provincial_manager: access(true, "本省场地资源", "查看与统筹省级赛事承办场地"),
+      district_admin: access(true, "本区县场地时段", "新增与维护区县比赛场地、开放时段"),
+      city_staff: access(true, "授权学校场地", "新增场地与维护学校上午/下午开放时段"),
+      school_teacher: access(true, "本校场地时段", "维护本校可用场地与校内比赛开放时段"),
+    },
+  },
+  {
+    id: "lt-stages",
+    order: 8,
+    workspaceId: "event-center",
+    groupId: "lt-arrangement",
+    title: "阶段与编排",
+    originalGroup: "赛程编排",
+    originalTitle: "阶段与编排",
+    originalRoute: "/competition/arrangement/stages",
+    changeTags: ["保持原位"],
+    summary: "按设项创建单阶段或多阶段串联（淘汰赛含季军赛 / 循环赛 / 分组），完成种子自动抽签或线下手工落位并确认编排。",
+    optimizationReason:
+      "紧随「场地与时段」之后，承接已确认报名的参赛队伍生成完整赛程骨架。",
+    roleAccess: {
+      national_admin: access(true, "全量阶段编排", "新建阶段、抽签/手工落位、确认编排、发布小组名次"),
+      provincial_manager: access(true, "本省阶段编排", "查看、审核或调整省级赛事阶段编排"),
+      district_admin: access(true, "本区县阶段编排", "新建阶段、抽签落位与确认编排"),
+      city_staff: access(true, "授权赛事编排", "查看阶段结构、执行/核对抽签落位与确认编排"),
+      school_teacher: access(false, "不展示", "校级教师直接看「赛程排期」与「对阵与赛程表」即可"),
+    },
+  },
+  {
+    id: "lt-schedule",
+    order: 9,
+    workspaceId: "event-center",
+    groupId: "lt-arrangement",
+    title: "赛程排期",
+    originalGroup: "赛程编排",
+    originalTitle: "赛程排期",
+    originalRoute: "/competition/arrangement/schedule",
+    changeTags: ["排序前置"],
+    summary: "消费场地与时段资源池，执行一键自动排期（仅排待排/重排未开赛、跨赛事避让）及单场调场冲突校验。",
+    optimizationReason:
+      "在「阶段与编排」确认后紧接着完成时间与场地排期，再流转到总览图与赛果执行。",
+    roleAccess: {
+      national_admin: access(true, "全量赛程排期", "自动排期、单场调场冲突校验与导出"),
+      provincial_manager: access(true, "本省赛程排期", "统筹与导出本省赛事排期表"),
+      district_admin: access(true, "本区县赛程排期", "执行自动排期、调场与导出赛程"),
+      city_staff: access(true, "授权学校排期", "执行校内/区级自动排期与调场冲突校验"),
+      school_teacher: access(true, "本校相关排期", "查看与导出本校各队比赛时间及场地"),
+    },
+  },
+  {
+    id: "lt-bracket",
+    order: 10,
+    workspaceId: "event-center",
+    groupId: "lt-arrangement",
+    title: "对阵与赛程表",
+    originalGroup: "赛程编排",
+    originalTitle: "对阵图",
+    originalRoute: "/competition/arrangement/bracket",
+    changeTags: ["名称纠偏"],
+    summary: "以淘汰赛晋级树、轮次对阵、交叉对阵表与小组实时积分视图展示完整对阵及时间场地状态。",
+    optimizationReason:
+      "更名为「对阵与赛程表」并置于「赛程排期」之后，进入即可看到同时带时间、场地和比分的完整对阵总览。",
+    roleAccess: {
+      national_admin: access(true, "全量对阵总览", "查看对阵树/交叉表、调整对阵与晋级关系"),
+      provincial_manager: access(true, "本省对阵总览", "查看本省各级赛事对阵与晋级关系"),
+      district_admin: access(true, "本区县对阵总览", "查看、微调对阵与核对阶段晋级路径"),
+      city_staff: access(true, "授权赛事对阵", "查看对阵图、轮次表、时间场地与比分进度"),
+      school_teacher: access(true, "本校参与对阵", "查看本校对阵路线、对手与比赛时间场地"),
+    },
+  },
+  {
+    id: "lt-match-results",
+    order: 11,
+    workspaceId: "event-center",
+    groupId: "lt-execution",
+    title: "赛果录入",
+    originalGroup: "比赛执行",
+    originalTitle: "赛果录入",
+    originalRoute: "/competition/execution/matches",
+    changeTags: ["层级归并"],
+    summary: "按日及状态管理待录入/录入中/已完赛场次，打印记录单、录入进球/红黄牌/换人/点球比分、确认完赛及更正留痕。",
+    optimizationReason:
+      "消灭原仅 1 个子菜单的「比赛执行」折叠组，归入「执裁与榜单」第 1 位，紧接编排排期之后。",
+    roleAccess: {
+      national_admin: access(true, "全量场次执裁", "打印记录单、录分/事件/点球、确认完赛与更正"),
+      provincial_manager: access(true, "本省场次督导", "查看赛果进度、复核异常场次与成绩更正"),
+      district_admin: access(true, "本区县场次录分", "录分、确认完赛、弃权判定与赛果更正"),
+      city_staff: access(true, "授权学校场次", "现场打印记录单、录入事件/点球与确认完赛"),
+      school_teacher: access(true, "本校主客场次", "查看本校比赛记录与最终比分（可按授权协助录分）"),
+    },
+  },
+  {
+    id: "lt-score-stats",
+    order: 12,
+    workspaceId: "event-center",
+    groupId: "lt-execution",
+    title: "成绩与榜单",
+    originalGroup: "比赛设置/成绩管理（+ PC 榜单补齐）",
+    originalTitle: "成绩管理",
+    originalRoute: "/event-record/score",
+    changeTags: ["冗余合并", "能力补齐", "名称纠偏"],
+    summary: "打通「赛果录入」自动聚合与「手工成绩上传」，在 PC 端统一呈现团队积分领奖台、个人射手/单项榜与达标成绩表。",
+    optimizationReason:
+      "解决目前线上痛点：对抗类在赛果录入后缺乏 PC 端名次领奖台与射手榜/红黄牌榜，且「成绩管理」与赛果数据完全割裂。",
+    innerTabs: [
+      {
+        label: "积分与名次领奖台",
+        desc: "按设项自动汇总淘汰赛冠亚季殿军（含三四名决赛）与循环赛完整积分榜（含净胜球/胜负关系列），支持一键发布最终名次。",
+        sourceHint: "能力补齐：打通赛果录入 → 淘汰赛/循环赛终榜输出",
+      },
+      {
+        label: "个人数据榜（射手 / 纪律）",
+        desc: "自动统计进球射手榜（跨阶段累计进球）、红黄牌纪律停赛记录与最佳球员/团队数据。",
+        sourceHint: "能力补齐：聚合比赛事件中的个人数据到 PC 管理端",
+      },
+      {
+        label: "计量达标成绩上传",
+        desc: "用于田径计时/远度、跳绳计数等非对阵类项目批量上传团队与个人成绩表并发布成绩状态。",
+        sourceHint: "承接原「比赛设置 > 成绩管理」(/event-record/score)",
+      },
+    ],
+    roleAccess: {
+      national_admin: access(true, "全量成绩与榜单", "查看终榜、射手榜、发布名次与上传计量成绩"),
+      provincial_manager: access(true, "本省成绩与榜单", "查看并发布省级赛事最终名次与个人榜"),
+      district_admin: access(true, "本区县成绩与榜单", "发布区级赛事最终排名、导出获奖成绩单"),
+      city_staff: access(true, "授权学校榜单", "查看实时积分/射手榜、上传学校计量项目成绩"),
+      school_teacher: access(true, "本校成绩与榜单", "查看赛事终榜与本校学生个人进球/获奖统计"),
+    },
+  },
+
+  // ========== 工作台 2：教务体测 (4 项) ==========
+  {
+    id: "lt-calendar",
+    order: 13,
+    workspaceId: "academic-fitness",
+    groupId: "lt-academics",
+    title: "校历管理",
+    originalGroup: "教务管理",
+    originalTitle: "校历管理",
+    originalRoute: "/timetabling/calendar",
+    changeTags: ["保持原位"],
+    summary: "按行政区域配置学年学期起止日期、教学周次与校历安排。",
+    optimizationReason: "归入「教务体测」独立工作台，日常校历配置与办赛界面互不打扰。",
+    roleAccess: {
+      national_admin: access(true, "全量校历", "配置、新增与导入各地区学年学期校历"),
+      provincial_manager: access(false, "不展示", "省级赛事负责人专注赛事，不显示校内教务工作台"),
+      district_admin: access(false, "不展示", "区县办赛默认隐藏校历与课程模块"),
+      city_staff: access(true, "辖区校历", "配置与导入负责区域学校校历"),
+      school_teacher: access(true, "本校校历", "查看与维护本校学年学期校历"),
+    },
+  },
+  {
+    id: "lt-course",
+    order: 14,
+    workspaceId: "academic-fitness",
+    groupId: "lt-academics",
+    title: "课程管理",
+    originalGroup: "教务管理",
+    originalTitle: "课程管理",
+    originalRoute: "/timetabling/mgmt",
+    changeTags: ["保持原位"],
+    summary: "管理学校体育课程排课、课表视图、上课场地与器材状态统计。",
+    optimizationReason: "紧随「校历管理」置于「教务体测 > 教务排课」组内。",
+    roleAccess: {
+      national_admin: access(true, "全量课程", "查看课表视图、创建与导入体育课程"),
+      provincial_manager: access(false, "不展示", "不涉及具体学校课堂排课"),
+      district_admin: access(false, "不展示", "区县赛事端聚焦体测抽测与赛事"),
+      city_staff: access(true, "授权学校课程", "创建、导入与查看授权学校体育课表"),
+      school_teacher: access(true, "本校体育课程", "维护本人/本校体育课表与场地器材"),
+    },
+  },
+  {
+    id: "lt-fitness-plan",
+    order: 15,
+    workspaceId: "academic-fitness",
+    groupId: "lt-fitness",
+    title: "体测方案",
+    originalGroup: "教务管理",
+    originalTitle: "体测方案",
+    originalRoute: "/fitness/plan",
+    changeTags: ["保持原位"],
+    summary: "配置国家学生体质健康测试方案、适用年级与评分项目标准。",
+    optimizationReason: "归入「教务体测 > 体质健康」，为未来体测联赛或校内体测模块预留清晰边界。",
+    roleAccess: {
+      national_admin: access(true, "全量体测方案", "新增、编辑、复制与停用体测方案"),
+      provincial_manager: access(false, "不展示", "省级大赛负责人隐藏日常体测模块"),
+      district_admin: access(true, "本区县体测方案", "统筹区县统测/抽测体测方案"),
+      city_staff: access(true, "授权学校方案", "协助配置与复制学校体测方案"),
+      school_teacher: access(true, "本校体测方案", "创建并启用本校年度体测方案"),
+    },
+  },
+  {
+    id: "lt-fitness-record",
+    order: 16,
+    workspaceId: "academic-fitness",
+    groupId: "lt-fitness",
+    title: "体测记录",
+    originalGroup: "教务管理",
+    originalTitle: "体测记录",
+    originalRoute: "/fitness/record",
+    changeTags: ["保持原位"],
+    summary: "录入、批量导入与查询学生体测成绩记录及 BMI 评估状态。",
+    optimizationReason: "紧随「体测方案」，形成完整的「方案配置 → 成绩采集」体测闭环。",
+    roleAccess: {
+      national_admin: access(true, "全量体测记录", "新增记录、批量录入与批量导入"),
+      provincial_manager: access(false, "不展示", "聚焦大赛业务"),
+      district_admin: access(true, "本区县体测记录", "查看与导出辖区学校体测记录"),
+      city_staff: access(true, "授权学校记录", "批量录入/导入与核对学生体测数据"),
+      school_teacher: access(true, "本校学生记录", "录入、导入与管理本校学生体测记录"),
+    },
+  },
+
+  // ========== 工作台 3：基础管理 (12 项) ==========
+  {
+    id: "lt-school",
+    order: 17,
+    workspaceId: "foundation",
+    groupId: "lt-org",
+    title: "学校管理",
+    originalGroup: "组织管理",
+    originalTitle: "学校管理",
+    originalRoute: "/edu/school",
+    changeTags: ["层级归并"],
+    summary: "维护接入平台的学校基础档案、学校类型、行政区划与校区信息。",
+    optimizationReason: "与年级/班级/学生统一归入「基础管理 > 组织架构」，作为多工作台公共数据底座。",
+    roleAccess: {
+      national_admin: access(true, "全国学校档案", "新增、编辑、查看学校详情"),
+      provincial_manager: access(true, "本省学校档案", "查看与管理本省接入学校清单"),
+      district_admin: access(true, "本区县学校档案", "维护本区县参赛学校信息"),
+      city_staff: access(true, "授权学校档案", "查看所负责学校的详情信息"),
+      school_teacher: access(false, "不展示", "学校教师聚焦本校年级班级学生，无需切校列表"),
+    },
+  },
+  {
+    id: "lt-grade",
+    order: 18,
+    workspaceId: "foundation",
+    groupId: "lt-org",
+    title: "年级管理",
+    originalGroup: "组织管理",
+    originalTitle: "年级管理",
+    originalRoute: "/edu/grade",
+    changeTags: ["保持原位"],
+    summary: "维护学校各学段年级序列与入学年份，统计各年级班级及学生规模。",
+    optimizationReason: "保持「学校 → 年级 → 班级 → 学生」清晰四级主数据顺序。",
+    roleAccess: {
+      national_admin: access(true, "全量年级", "添加、修改与导出年级配置"),
+      provincial_manager: access(false, "不展示", "省级不直接操作校内年级"),
+      district_admin: access(true, "本区县年级", "查看与核对区县学校年级设置"),
+      city_staff: access(true, "授权学校年级", "添加、修改与导出所负责学校年级"),
+      school_teacher: access(true, "本校年级", "查看与维护本校开设年级"),
+    },
+  },
+  {
+    id: "lt-class",
+    order: 19,
+    workspaceId: "foundation",
+    groupId: "lt-org",
+    title: "班级管理",
+    originalGroup: "组织管理",
+    originalTitle: "班级管理",
+    originalRoute: "/edu/class",
+    changeTags: ["保持原位"],
+    summary: "维护各年级下行政班级，支持弹窗连续新增班级并直接支撑班级赛一键建队。",
+    optimizationReason: "承接年级管理、衔接学生建档与参赛队伍生成。",
+    roleAccess: {
+      national_admin: access(true, "全量班级", "批量添加与导出各校行政班级"),
+      provincial_manager: access(false, "不展示", "不直接维护校内班级"),
+      district_admin: access(true, "本区县班级", "查看或补齐区域学校班级"),
+      city_staff: access(true, "授权学校班级", "添加与导出授权学校各年级班级"),
+      school_teacher: access(true, "本校班级", "维护本校各年级行政班级"),
+    },
+  },
+  {
+    id: "lt-student",
+    order: 20,
+    workspaceId: "foundation",
+    groupId: "lt-org",
+    title: "学生管理",
+    originalGroup: "组织管理",
+    originalTitle: "学生管理",
+    originalRoute: "/edu/student",
+    changeTags: ["保持原位"],
+    summary: "维护学生学号、教育 ID、身份证号、性别、民族与运动豁免状态，支持按班下载 `学生.xlsx` 模板批量导入。",
+    optimizationReason: "作为参赛报名与体测采集的共同学生源头，保留在「组织架构」末尾。",
+    roleAccess: {
+      national_admin: access(true, "全量学生档案", "新增、批量导入、编辑与导出学生档案"),
+      provincial_manager: access(false, "不展示", "省级通过汇总报表查看，不直管学生个档"),
+      district_admin: access(true, "本区县学生", "查询与核对区县参赛学生底座"),
+      city_staff: access(true, "授权学校学生", "单条添加、按班 Excel 批量导入与编辑学生"),
+      school_teacher: access(true, "本校学生档案", "导入、维护本校学生档案与运动豁免状态"),
+    },
+  },
+  {
+    id: "lt-event-manager",
+    order: 21,
+    workspaceId: "foundation",
+    groupId: "lt-personnel",
+    title: "赛事负责人管理",
+    originalGroup: "人员管理",
+    originalTitle: "赛事负责人管理",
+    originalRoute: "/system/user/event-personnel/manager",
+    changeTags: ["排序前置"],
+    summary: "配置省、市、区县级赛事负责人账号及其管辖行政区域授权。",
+    optimizationReason: "在「人员与权限」组内把业务授权放在底层系统账号之前。",
+    roleAccess: {
+      national_admin: access(true, "全国负责人", "新增、编辑赛事负责人并分配管辖区域"),
+      provincial_manager: access(true, "本省负责人", "管理省内各地市/区县赛事负责人"),
+      district_admin: access(false, "不展示", "区县不可管理上级或平级负责人"),
+      city_staff: access(false, "不展示", "专员无负责人管理权"),
+      school_teacher: access(false, "不展示", "校级教师不涉及区域人员授权"),
+    },
+  },
+  {
+    id: "lt-event-staff",
+    order: 22,
+    workspaceId: "foundation",
+    groupId: "lt-personnel",
+    title: "赛事专员管理",
+    originalGroup: "人员管理",
+    originalTitle: "赛事专员管理",
+    originalRoute: "/system/user/event-personnel/staff",
+    changeTags: ["排序前置"],
+    summary: "配置市级/驻校赛事专员类型（普通型等）、直属上级与授权负责学校范围。",
+    optimizationReason: "紧随「赛事负责人管理」，体现分级办赛的授权链条。",
+    roleAccess: {
+      national_admin: access(true, "全国专员", "新增、编辑专员并绑定负责学校"),
+      provincial_manager: access(true, "本省专员", "统筹调配本省范围内赛事专员"),
+      district_admin: access(true, "本区县专员", "添加与绑定本区县驻校赛事专员"),
+      city_staff: access(false, "不展示", "专员本人不可配置其他专员"),
+      school_teacher: access(false, "不展示", "校级教师不涉及专员管理"),
+    },
+  },
+  {
+    id: "lt-sys-user",
+    order: 23,
+    workspaceId: "foundation",
+    groupId: "lt-personnel",
+    title: "系统用户管理",
+    originalGroup: "人员管理",
+    originalTitle: "用户管理",
+    originalRoute: "/system/user",
+    changeTags: ["名称纠偏"],
+    summary: "管理登录账号、实名信息、手机号、家长/教师角色绑定与账号启用状态。",
+    optimizationReason: "正名为「系统用户管理」并沉于权限组末位，区分系统账号运维与业务授权。",
+    roleAccess: {
+      national_admin: access(true, "全量系统账号", "添加用户、修改权限、重置密码与停用"),
+      provincial_manager: access(false, "不展示", "底层系统账号由平台总控管理"),
+      district_admin: access(false, "不展示", "区县仅通过「赛事专员管理」完成业务授权"),
+      city_staff: access(false, "不展示", "专员端隐藏系统账号列表，降噪聚焦"),
+      school_teacher: access(false, "不展示", "校级无权查看系统用户列表"),
+    },
+  },
+  {
+    id: "lt-item-lib",
+    order: 24,
+    workspaceId: "foundation",
+    groupId: "lt-standards",
+    title: "设项模板库",
+    originalGroup: "设项管理（独立一级）",
+    originalTitle: "设项管理",
+    originalRoute: "/event/item",
+    changeTags: ["名称纠偏", "沉底归库"],
+    summary: "查看或维护全平台体育设项标准库（人制、成绩类型、计分规则、年龄学段与人数限制）。",
+    optimizationReason:
+      "下沉至「基础管理 > 赛事标准库」并正名为模板库，避免在主工作台误导普通老师先从设项建起。",
+    roleAccess: {
+      national_admin: access(true, "全国标准设项库", "新增、编辑、复制与停用设项模板"),
+      provincial_manager: access(true, "省级标准模板", "查看全国标准库并维护本省特色设项"),
+      district_admin: access(true, "本区县设项模板", "查看或扩展区域自定义设项模板"),
+      city_staff: access(true, "适用设项查看", "只读查看平台预置设项模板规则"),
+      school_teacher: access(false, "不展示", "教师在新建赛事时直接勾选已有设项即可，隐藏只读模板库"),
+    },
+  },
+  {
+    id: "lt-classify",
+    order: 25,
+    workspaceId: "foundation",
+    groupId: "lt-standards",
+    title: "活动类型配置",
+    originalGroup: "比赛设置",
+    originalTitle: "活动类型",
+    originalRoute: "/event/classify",
+    changeTags: ["名称纠偏", "沉底归库"],
+    summary: "树形维护活动分级与赛段分类体系（如校园海选赛 → 校内班班赛、省级挑战赛、全国总决赛）。",
+    optimizationReason:
+      "从「比赛设置」下沉至「基础管理 > 赛事标准库」，对无配置权的专员/教师彻底隐藏只读字典。",
+    roleAccess: {
+      national_admin: access(true, "全平台分类树", "新增、编辑、启停用活动分级与赛段类型"),
+      provincial_manager: access(true, "省内分类扩展", "查看标准树字典供省级活动关联"),
+      district_admin: access(false, "不展示菜单", "区县建活动时下拉读取分类即可，无需维护字典"),
+      city_staff: access(false, "不展示", "解决线上向专员暴露只读「活动类型」的问题"),
+      school_teacher: access(false, "不展示", "直接复用既定赛事类型"),
+    },
+  },
+  {
+    id: "lt-notice-unified",
+    order: 26,
+    workspaceId: "foundation",
+    groupId: "lt-ops",
+    title: "公告与审核",
+    originalGroup: "公告管理",
+    originalTitle: "公告列表 + 公告审核",
+    originalRoute: "/message/notice & /approval",
+    changeTags: ["冗余合并", "层级归并"],
+    summary: "将公告采编列表与合规审批队列整合为单页双 Tab，归入「基础管理 > 运营与内容」。",
+    optimizationReason:
+      "消灭单列表型/孤立一级菜单「公告管理」，把发布与审核收敛为同一运营工作页面。",
+    innerTabs: [
+      {
+        label: "公告发布列表",
+        desc: "新建、检索与管理关联具体活动/赛事的通知公告，支持按发送方式、发布方式与接收范围筛选。",
+        sourceHint: "承接原「公告管理 > 公告列表」(/message/notice)",
+      },
+      {
+        label: "合规审批队列",
+        desc: "集中审核待发布的通知公告与竞赛规程内容，支持通过或驳回。",
+        sourceHint: "承接原「公告管理 > 公告审核」(/message/notice/approval)",
+      },
+    ],
+    roleAccess: {
+      national_admin: access(true, "全国公告与审核", "新建、编辑、审核与上下线全部公告"),
+      provincial_manager: access(true, "本省公告与审核", "发布本省赛事公告并审核地市提报"),
+      district_admin: access(true, "本区县公告与审核", "起草区县赛事公告及审核校级申请"),
+      city_staff: access(false, "不展示", "专员聚焦赛事组织执行，隐藏内容运营后台"),
+      school_teacher: access(false, "不展示", "教师在首页接收通知即可，不进入公告运维"),
+    },
+  },
+  {
+    id: "lt-video",
+    order: 27,
+    workspaceId: "foundation",
+    groupId: "lt-ops",
+    title: "大赛视频",
+    originalGroup: "资源库",
+    originalTitle: "大赛视频",
+    originalRoute: "/resource/event-video",
+    changeTags: ["层级归并"],
+    summary: "管理大赛宣传片、规则讲解视频与赛事风采影像资料。",
+    optimizationReason: "消除单页占一级菜单的「资源库」，统一归口到「运营与内容」。",
+    roleAccess: {
+      national_admin: access(true, "全量大赛视频", "上传、分类、发布与下线视频"),
+      provincial_manager: access(true, "本省视频", "上传与审核本省风采视频"),
+      district_admin: access(true, "本区县视频", "上传与维护区县赛事视频"),
+      city_staff: access(false, "不展示", "专员不参与媒体资源库运维"),
+      school_teacher: access(false, "不展示", "避免干扰教师常规赛事操作"),
+    },
+  },
+  {
+    id: "lt-question-bank",
+    order: 28,
+    workspaceId: "foundation",
+    groupId: "lt-ops",
+    title: "安全与竞赛题库",
+    originalGroup: "题库管理",
+    originalTitle: "题目列表",
+    originalRoute: "/question-bank/question",
+    changeTags: ["名称纠偏", "层级归并"],
+    summary: "维护学生端安全确认问卷题目及体育知识竞赛试题库（支持新建题目与批量导入）。",
+    optimizationReason:
+      "线上实测该页主用于学生端「安全确认」与知识题库，消除单子项「题库管理」折叠组并精准命名。",
+    roleAccess: {
+      national_admin: access(true, "全量题库", "新建题目、导入题库与配置学生端展示"),
+      provincial_manager: access(false, "不展示", "省级负责人聚焦赛事统筹"),
+      district_admin: access(true, "区县题库", "查看与维护区县安全确认/竞赛题目"),
+      city_staff: access(false, "不展示", "专员不维护题库内容"),
+      school_teacher: access(false, "不展示", "不涉及后台题库配置"),
+    },
+  },
+];
+
 export function getRoleById(roleId: RoleId): RoleDefinition {
   return ROLES.find((r) => r.id === roleId) ?? ROLES[0];
 }
 
+export function getWorkspaceById(workspaceId: WorkspaceId): WorkspaceDefinition {
+  return (
+    LONGTERM_WORKSPACES.find((w) => w.id === workspaceId) ??
+    LONGTERM_WORKSPACES[0]
+  );
+}
+
+export function getGroupsForMode(mode: ArchitectureMode): MenuGroupDefinition[] {
+  return mode === "longterm" ? LONGTERM_GROUPS : MENU_GROUPS;
+}
+
+export function getItemsForMode(mode: ArchitectureMode): MenuItemDefinition[] {
+  return mode === "longterm" ? LONGTERM_ITEMS : MENU_ITEMS;
+}
+
 export function getMenuItemById(pageId: string): MenuItemDefinition | undefined {
-  return MENU_ITEMS.find((item) => item.id === pageId);
+  return (
+    LONGTERM_ITEMS.find((item) => item.id === pageId) ??
+    MENU_ITEMS.find((item) => item.id === pageId)
+  );
+}
+
+export function getMenuItemByModeAndId(
+  mode: ArchitectureMode,
+  pageId: string
+): MenuItemDefinition | undefined {
+  return getItemsForMode(mode).find((item) => item.id === pageId);
 }
 
 export function getVisibleItemsForRole(roleId: RoleId): MenuItemDefinition[] {
   return MENU_ITEMS.filter((item) => item.roleAccess[roleId].visible);
+}
+
+export function getVisibleItemsForModeAndRole(
+  mode: ArchitectureMode,
+  roleId: RoleId,
+  workspaceId?: WorkspaceId
+): MenuItemDefinition[] {
+  return getItemsForMode(mode).filter(
+    (item) =>
+      item.roleAccess[roleId].visible &&
+      (!workspaceId || item.workspaceId === workspaceId)
+  );
 }
 
 export function getVisibleGroupsForRole(roleId: RoleId): Array<{
@@ -845,4 +1685,55 @@ export function getVisibleGroupsForRole(roleId: RoleId): Array<{
       ).sort((a, b) => a.order - b.order),
     }))
     .filter((entry) => entry.items.length > 0);
+}
+
+export function getVisibleGroupsForModeAndRole(
+  mode: ArchitectureMode,
+  roleId: RoleId,
+  workspaceId?: WorkspaceId
+): Array<{
+  group: MenuGroupDefinition;
+  items: MenuItemDefinition[];
+}> {
+  const groups = getGroupsForMode(mode);
+  const items = getItemsForMode(mode);
+  return groups
+    .filter((group) => !workspaceId || group.workspaceId === workspaceId)
+    .slice()
+    .sort((a, b) => a.order - b.order)
+    .map((group) => ({
+      group,
+      items: items
+        .filter(
+          (item) => item.groupId === group.id && item.roleAccess[roleId].visible
+        )
+        .sort((a, b) => a.order - b.order),
+    }))
+    .filter((entry) => entry.items.length > 0);
+}
+
+export function getVisibleWorkspacesForRole(roleId: RoleId): Array<{
+  workspace: WorkspaceDefinition;
+  itemCount: number;
+  groupCount: number;
+}> {
+  return LONGTERM_WORKSPACES.slice()
+    .sort((a, b) => a.order - b.order)
+    .map((workspace) => {
+      const visibleGroups = getVisibleGroupsForModeAndRole(
+        "longterm",
+        roleId,
+        workspace.id
+      );
+      const itemCount = visibleGroups.reduce(
+        (sum, g) => sum + g.items.length,
+        0
+      );
+      return {
+        workspace,
+        itemCount,
+        groupCount: visibleGroups.length,
+      };
+    })
+    .filter((entry) => entry.itemCount > 0);
 }

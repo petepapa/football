@@ -21,6 +21,7 @@ import {
   getMatchWinnerLoser,
   getMergedMatches,
   isMatchExecutable,
+  isMatchToFinish,
   isPlaceholderTeamName,
   sortTeamStatsByMode,
   usePrototypeState,
@@ -30,6 +31,7 @@ import { toast } from "@/lib/toast";
 import { TeamSideBadge } from "@/components/TeamSideBadge";
 import { MobileBottomSheet, PhoneViewport } from "../PhoneChrome";
 import {
+  getSelectedMobileDataTarget,
   setSelectedMobileMatchEntryMode,
   setSelectedMobileMatchId,
   useSelectedMobileDataTarget,
@@ -523,12 +525,15 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
   const { assignments, drawnStages } = useDrawState();
 
   const [disciplineId, setDisciplineId] = React.useState<string>(
-    disciplines[0]?.id ?? "d1"
+    () => getSelectedMobileDataTarget()?.disciplineId ?? disciplines[0]?.id ?? "d1"
   );
+  const pendingStageIdRef = React.useRef<string | null>(null);
   const [showDisciplineSheet, setShowDisciplineSheet] = React.useState(false);
   const [seg, setSeg] = React.useState<DataSegment>("stage");
 
   const [activeStageId, setActiveStageId] = React.useState<string>("");
+  const [roundRobinView, setRoundRobinView] = React.useState<"standings" | "rounds">("standings");
+  const [roundGroupFilter, setRoundGroupFilter] = React.useState<string>("all");
   const [bracketView, setBracketView] = React.useState<"tree" | "list">("tree");
   const [previewMatch, setPreviewMatch] = React.useState<MatchItem | null>(null);
 
@@ -583,6 +588,15 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
     setExpandTeams(false);
     setExpandMvps(false);
 
+    if (
+      pendingStageIdRef.current &&
+      dStages.some((st) => st.id === pendingStageIdRef.current)
+    ) {
+      setActiveStageId(pendingStageIdRef.current);
+      pendingStageIdRef.current = null;
+      return;
+    }
+
     const inProgress = dStages.find((st) => {
       const sm = realMatches.filter((m) => m.stageId === st.id);
       if (sm.length === 0) return false;
@@ -597,6 +611,10 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
     setActiveStageId((inProgress ?? latestActive ?? fallback)?.id ?? "");
   }, [currentDiscipline.id, dStages]);
 
+  React.useEffect(() => {
+    setRoundGroupFilter("all");
+  }, [activeStageId, currentDiscipline.id]);
+
   const dataTarget = useSelectedMobileDataTarget();
   React.useEffect(() => {
     if (!dataTarget) return;
@@ -605,6 +623,7 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
       .filter((s) => s.disciplineId === dataTarget.disciplineId)
       .sort((a, b) => a.seq - b.seq);
     if (dataTarget.segment === "stats") {
+      pendingStageIdRef.current = null;
       setSeg("stats");
       return;
     }
@@ -613,16 +632,31 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
       dataTarget.segment === "scorers" ||
       dataTarget.segment === "mvp"
     ) {
+      pendingStageIdRef.current = null;
       setSeg("players");
       return;
     }
     setSeg("stage");
-    if (dataTarget.segment === "standings") {
+    if (
+      dataTarget.stageId &&
+      targetStages.some((s) => s.id === dataTarget.stageId)
+    ) {
+      if (dataTarget.disciplineId !== currentDiscipline.id) {
+        pendingStageIdRef.current = dataTarget.stageId;
+      } else {
+        pendingStageIdRef.current = null;
+      }
+      setActiveStageId(dataTarget.stageId);
+    } else if (dataTarget.segment === "standings") {
+      pendingStageIdRef.current = null;
       const st = targetStages.find((s) => s.format === "分组循环" || s.format === "循环赛");
       if (st) setActiveStageId(st.id);
     } else if (dataTarget.segment === "bracket") {
+      pendingStageIdRef.current = null;
       const ko = [...targetStages].reverse().find((s) => s.format === "淘汰赛");
       if (ko) setActiveStageId(ko.id);
+    } else {
+      pendingStageIdRef.current = null;
     }
   }, [dataTarget?.nonce]);
 
@@ -662,6 +696,13 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
     ).filter((t) => Boolean(t) && !isPlaceholderTeamName(t));
     return buildStandings(teams, sMatches, currentDiscipline.rules.pointsRule);
   }, [activeStage, activeStageMatches, currentDiscipline.rules.pointsRule]);
+
+  const roundRobinMatches = React.useMemo(() => {
+    if (!activeStage || (activeStage.format !== "分组循环" && activeStage.format !== "循环赛")) {
+      return [];
+    }
+    return activeStageMatches.filter((m) => m.status !== "locked");
+  }, [activeStage, activeStageMatches]);
 
   // 共享口径计算全设项射手榜（三优先级 + 并列）、红黄牌（两黄变一红去重 + 核销）与 MVP 榜
   const derivedStats = React.useMemo(() => {
@@ -826,127 +867,77 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
               </div>
             )}
 
-            {activeStage?.format === "分组循环" &&
-              groupTables.map((gt) => {
-                const groupCompleted = gt.totalCount > 0 && gt.finishedCount === gt.totalCount;
-                const advanceCount = activeStage.isLast
-                  ? 0
-                  : Math.max(
-                      1,
-                      Math.round((activeStage.advanceTeams ?? 4) / Math.max(1, groupTables.length))
-                    );
-                return (
-                  <div
-                    key={gt.groupName}
-                    className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]"
-                  >
-                    <div className="flex items-center justify-between border-b border-[var(--m-border-subtle)] px-3 py-2.5">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
-                          {activeStage.name} · {gt.groupName}
-                        </span>
-                        {advanceCount > 0 && (
-                          <span className="rounded bg-[var(--m-brand-soft)] px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--m-brand-text)]">
-                            前{advanceCount}出线
-                          </span>
-                        )}
-                      </div>
-                      <span className="font-mono text-[10px] text-[var(--m-fg-muted)]">
-                        {gt.finishedCount}/{gt.totalCount} 场
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-[20px_minmax(0,1fr)_28px_52px_34px_34px] items-center gap-1 border-b border-[var(--m-border-subtle)] bg-[var(--m-subtle)] px-2.5 py-1.5 text-[10px] font-medium text-[var(--m-fg-muted)]">
-                      <span>#</span>
-                      <span>球队</span>
-                      <span className="text-center">赛</span>
-                      <span className="text-center">胜平负</span>
-                      <span className="text-center">净</span>
-                      <span className="text-right">积分</span>
-                    </div>
-
-                    <div className="divide-y divide-[var(--m-border-subtle)]">
-                      {gt.rows.map((row, idx) => {
-                        const rank = idx + 1;
-                        const qualified = advanceCount > 0 && rank <= advanceCount;
-                        const stripeClass =
-                          advanceCount > 0
-                            ? qualified
-                              ? "border-l-[var(--m-brand-text)]"
-                              : groupCompleted
-                              ? "border-l-[var(--m-rose-text)]"
-                              : "border-l-transparent"
-                            : "border-l-transparent";
-                        return (
-                          <div
-                            key={row.team}
-                            className={`grid grid-cols-[20px_minmax(0,1fr)_28px_52px_34px_34px] items-center gap-1 border-l-[3px] px-2.5 py-2 text-[11.5px] ${stripeClass}`}
-                          >
-                            <span className="font-mono text-[11px] font-medium text-[var(--m-fg-muted)]">
-                              {rank}
-                            </span>
-                            <span className="truncate font-semibold text-[var(--m-fg)]">
-                              {row.team}
-                            </span>
-                            <span className="text-center font-mono text-[11px] text-[var(--m-fg-muted)]">
-                              {row.played}
-                            </span>
-                            <span className="text-center font-mono text-[10.5px] text-[var(--m-fg-muted)]">
-                              {row.win}/{row.draw}/{row.loss}
-                            </span>
-                            <span className="text-center font-mono text-[11px] text-[var(--m-fg-muted)]">
-                              {row.gd > 0 ? `+${row.gd}` : row.gd}
-                            </span>
-                            <span className="text-right font-mono text-[12px] font-bold text-[var(--m-fg)]">
-                              {row.pts}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {advanceCount > 0 && (
-                      <div className="flex items-center gap-3 border-t border-[var(--m-border-subtle)] bg-[var(--m-canvas)] px-3 py-1.5 text-[10px] text-[var(--m-fg-muted)]">
-                        <span className="inline-flex items-center gap-1">
-                          <span className="h-2.5 w-[3px] rounded-full bg-[var(--m-brand-text)]" />
-                          {groupCompleted ? "已晋级" : `晋级区（前${advanceCount}出线）`}
-                        </span>
-                        {groupCompleted && (
-                          <span className="inline-flex items-center gap-1">
-                            <span className="h-2.5 w-[3px] rounded-full bg-[var(--m-rose-text)]" />
-                            未出线
-                          </span>
-                        )}
-                      </div>
-                    )}
+            {activeStage?.format === "分组循环" && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[12px] font-semibold text-[var(--m-fg)]">
+                    {activeStage.name}赛况
                   </div>
-                );
-              })}
-
-            {activeStage?.format === "循环赛" && (
-              <div className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]">
-                <div className="flex items-center justify-between border-b border-[var(--m-border-subtle)] px-3 py-2.5">
-                  <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
-                    {activeStage.name}积分榜
-                  </span>
-                  <span className="text-[10px] text-[var(--m-fg-muted)]">
-                    胜{pts.win} 平{pts.draw} 负{pts.loss}
-                  </span>
+                  <div className="flex shrink-0 rounded-lg border border-[var(--m-border)] bg-[var(--m-surface)] p-0.5 text-[10.5px]">
+                    <button
+                      type="button"
+                      onClick={() => setRoundRobinView("standings")}
+                      className={`rounded-md px-2 py-0.5 font-medium ${
+                        roundRobinView === "standings"
+                          ? "bg-[var(--m-brand-soft)] font-semibold text-[var(--m-brand-text)]"
+                          : "text-[var(--m-fg-muted)]"
+                      }`}
+                    >
+                      积分榜
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRoundRobinView("rounds")}
+                      className={`rounded-md px-2 py-0.5 font-medium ${
+                        roundRobinView === "rounds"
+                          ? "bg-[var(--m-brand-soft)] font-semibold text-[var(--m-brand-text)]"
+                          : "text-[var(--m-fg-muted)]"
+                      }`}
+                    >
+                      轮次
+                    </button>
+                  </div>
                 </div>
 
-                {roundRobinStandings.length === 0 ? (
-                  <div className="px-4 py-8 text-center text-[11.5px] text-[var(--m-fg-muted)]">
-                    待上游阶段晋级落位后生成榜单
-                  </div>
-                ) : (
-                  (() => {
-                    const rrAdvanceCount = !activeStage.isLast ? activeStage.advanceTeams ?? 0 : 0;
-                    const rrMatches = activeStageMatches.filter((m) => m.status !== "locked");
-                    const rrCompleted =
-                      rrMatches.length > 0 &&
-                      rrMatches.every((m) => getMatchExecution(m.id).state === "FINISHED");
+                {roundRobinView === "standings" ? (
+                  groupTables.map((gt) => {
+                    const groupCompleted = gt.totalCount > 0 && gt.finishedCount === gt.totalCount;
+                    const advanceCount = activeStage.isLast
+                      ? 0
+                      : Math.max(
+                          1,
+                          Math.round((activeStage.advanceTeams ?? 4) / Math.max(1, groupTables.length))
+                        );
                     return (
-                      <>
+                      <div
+                        key={gt.groupName}
+                        className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]"
+                      >
+                        <div className="flex items-center justify-between border-b border-[var(--m-border-subtle)] px-3 py-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
+                              {activeStage.name} · {gt.groupName}
+                            </span>
+                            {advanceCount > 0 && (
+                              <span className="rounded bg-[var(--m-brand-soft)] px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--m-brand-text)]">
+                                前{advanceCount}出线
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRoundGroupFilter(gt.groupName);
+                              setRoundRobinView("rounds");
+                            }}
+                            className="inline-flex items-center gap-0.5 font-mono text-[10px] text-[var(--m-brand-text)] active:opacity-75"
+                          >
+                            <span>{gt.finishedCount}/{gt.totalCount} 场</span>
+                            <span className="font-sans font-medium">· 赛程</span>
+                            <ChevronRight className="h-3 w-3" />
+                          </button>
+                        </div>
+
                         <div className="grid grid-cols-[20px_minmax(0,1fr)_28px_52px_34px_34px] items-center gap-1 border-b border-[var(--m-border-subtle)] bg-[var(--m-subtle)] px-2.5 py-1.5 text-[10px] font-medium text-[var(--m-fg-muted)]">
                           <span>#</span>
                           <span>球队</span>
@@ -955,23 +946,22 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                           <span className="text-center">净</span>
                           <span className="text-right">积分</span>
                         </div>
-                        <div className="divide-y divide-[var(--m-border-subtle)]">
-                          {roundRobinStandings.map((row, idx) => {
+
+                        <div>
+                          {gt.rows.map((row, idx) => {
                             const rank = idx + 1;
-                            const qualified = rrAdvanceCount > 0 && rank <= rrAdvanceCount;
-                            const stripeClass =
-                              rrAdvanceCount > 0
-                                ? qualified
-                                  ? "border-l-[var(--m-brand-text)]"
-                                  : rrCompleted
-                                  ? "border-l-[var(--m-rose-text)]"
-                                  : "border-l-transparent"
-                                : "border-l-transparent";
+                            const qualified = advanceCount > 0 && rank <= advanceCount;
                             return (
                               <div
                                 key={row.team}
-                                className={`grid grid-cols-[20px_minmax(0,1fr)_28px_52px_34px_34px] items-center gap-1 border-l-[3px] px-2.5 py-2 text-[11.5px] ${stripeClass}`}
+                                className="relative grid grid-cols-[20px_minmax(0,1fr)_28px_52px_34px_34px] items-center gap-1 border-b border-[var(--m-border-subtle)] pl-3 pr-2.5 py-2 text-[11.5px] last:border-b-0"
                               >
+                                {qualified && (
+                                  <span
+                                    aria-hidden
+                                    className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[var(--m-brand-text)]"
+                                  />
+                                )}
                                 <span className="font-mono text-[11px] font-medium text-[var(--m-fg-muted)]">
                                   {rank}
                                 </span>
@@ -994,9 +984,147 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                             );
                           })}
                         </div>
-                      </>
+
+                        {advanceCount > 0 && (
+                          <div className="flex items-center gap-3 border-t border-[var(--m-border-subtle)] bg-[var(--m-canvas)] px-3 py-1.5 text-[10px] text-[var(--m-fg-muted)]">
+                            <span className="inline-flex items-center gap-1">
+                              <span className="h-2.5 w-[3px] bg-[var(--m-brand-text)]" />
+                              {groupCompleted
+                                ? `已晋级（前${advanceCount}出线）`
+                                : `晋级区（前${advanceCount}出线）`}
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     );
-                  })()
+                  })
+                ) : (
+                  <MobileRoundMatchGroups
+                    key={activeStage.id}
+                    matches={roundRobinMatches}
+                    groupOptions={groupTables.map((g) => g.groupName)}
+                    selectedGroup={roundGroupFilter}
+                    onSelectGroup={setRoundGroupFilter}
+                    disciplineName={currentDiscipline.name}
+                    onSelectMatch={handleOpenMatch}
+                    minRoundsForFilter={3}
+                    minMatchesForFilter={8}
+                  />
+                )}
+              </div>
+            )}
+
+            {activeStage?.format === "循环赛" && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[12px] font-semibold text-[var(--m-fg)]">
+                    {activeStage.name}赛况
+                  </div>
+                  <div className="flex shrink-0 rounded-lg border border-[var(--m-border)] bg-[var(--m-surface)] p-0.5 text-[10.5px]">
+                    <button
+                      type="button"
+                      onClick={() => setRoundRobinView("standings")}
+                      className={`rounded-md px-2 py-0.5 font-medium ${
+                        roundRobinView === "standings"
+                          ? "bg-[var(--m-brand-soft)] font-semibold text-[var(--m-brand-text)]"
+                          : "text-[var(--m-fg-muted)]"
+                      }`}
+                    >
+                      积分榜
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRoundRobinView("rounds")}
+                      className={`rounded-md px-2 py-0.5 font-medium ${
+                        roundRobinView === "rounds"
+                          ? "bg-[var(--m-brand-soft)] font-semibold text-[var(--m-brand-text)]"
+                          : "text-[var(--m-fg-muted)]"
+                      }`}
+                    >
+                      轮次
+                    </button>
+                  </div>
+                </div>
+
+                {roundRobinView === "standings" ? (
+                  <div className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]">
+                    <div className="flex items-center justify-between border-b border-[var(--m-border-subtle)] px-3 py-2.5">
+                      <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
+                        {activeStage.name}积分榜
+                      </span>
+                      <span className="text-[10px] text-[var(--m-fg-muted)]">
+                        胜{pts.win} 平{pts.draw} 负{pts.loss}
+                      </span>
+                    </div>
+
+                    {roundRobinStandings.length === 0 ? (
+                      <div className="px-4 py-8 text-center text-[11.5px] text-[var(--m-fg-muted)]">
+                        待上游阶段晋级落位后生成榜单
+                      </div>
+                    ) : (
+                      (() => {
+                        const rrAdvanceCount = !activeStage.isLast ? activeStage.advanceTeams ?? 0 : 0;
+                        return (
+                          <>
+                            <div className="grid grid-cols-[20px_minmax(0,1fr)_28px_52px_34px_34px] items-center gap-1 border-b border-[var(--m-border-subtle)] bg-[var(--m-subtle)] px-2.5 py-1.5 text-[10px] font-medium text-[var(--m-fg-muted)]">
+                              <span>#</span>
+                              <span>球队</span>
+                              <span className="text-center">赛</span>
+                              <span className="text-center">胜平负</span>
+                              <span className="text-center">净</span>
+                              <span className="text-right">积分</span>
+                            </div>
+                            <div>
+                              {roundRobinStandings.map((row, idx) => {
+                                const rank = idx + 1;
+                                const qualified = rrAdvanceCount > 0 && rank <= rrAdvanceCount;
+                                return (
+                                  <div
+                                    key={row.team}
+                                    className="relative grid grid-cols-[20px_minmax(0,1fr)_28px_52px_34px_34px] items-center gap-1 border-b border-[var(--m-border-subtle)] pl-3 pr-2.5 py-2 text-[11.5px] last:border-b-0"
+                                  >
+                                    {qualified && (
+                                      <span
+                                        aria-hidden
+                                        className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[var(--m-brand-text)]"
+                                      />
+                                    )}
+                                    <span className="font-mono text-[11px] font-medium text-[var(--m-fg-muted)]">
+                                      {rank}
+                                    </span>
+                                    <span className="truncate font-semibold text-[var(--m-fg)]">
+                                      {row.team}
+                                    </span>
+                                    <span className="text-center font-mono text-[11px] text-[var(--m-fg-muted)]">
+                                      {row.played}
+                                    </span>
+                                    <span className="text-center font-mono text-[10.5px] text-[var(--m-fg-muted)]">
+                                      {row.win}/{row.draw}/{row.loss}
+                                    </span>
+                                    <span className="text-center font-mono text-[11px] text-[var(--m-fg-muted)]">
+                                      {row.gd > 0 ? `+${row.gd}` : row.gd}
+                                    </span>
+                                    <span className="text-right font-mono text-[12px] font-bold text-[var(--m-fg)]">
+                                      {row.pts}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </>
+                        );
+                      })()
+                    )}
+                  </div>
+                ) : (
+                  <MobileRoundMatchGroups
+                    key={activeStage.id}
+                    matches={roundRobinMatches}
+                    disciplineName={currentDiscipline.name}
+                    onSelectMatch={handleOpenMatch}
+                    minRoundsForFilter={4}
+                    minMatchesForFilter={8}
+                  />
                 )}
               </div>
             )}
@@ -1057,16 +1185,18 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                 </div>
               ) : (
                 <>
-                  <div className="divide-y divide-[var(--m-border-subtle)]">
+                  <div>
                     {visibleScorers.map((s) => (
                       <div
                         key={`${s.team}-${s.player}`}
-                        className={`flex items-center justify-between gap-2 border-l-[3px] px-3 py-2.5 ${
-                          s.rank === 1
-                            ? "border-l-[var(--m-brand-text)]"
-                            : "border-l-transparent"
-                        }`}
+                        className="relative flex items-center justify-between gap-2 border-b border-[var(--m-border-subtle)] pl-3.5 pr-3 py-2.5 last:border-b-0"
                       >
+                        {s.rank === 1 && (
+                          <span
+                            aria-hidden
+                            className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[var(--m-brand-text)]"
+                          />
+                        )}
                         <div className="flex min-w-0 items-center gap-2.5">
                           <span
                             className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold ${getRankBadgeClass(
@@ -1149,16 +1279,18 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                 </div>
               ) : (
                 <>
-                  <div className="divide-y divide-[var(--m-border-subtle)]">
+                  <div>
                     {visibleMvps.map((item) => (
                       <div
                         key={`${item.team ?? ""}-${item.player}`}
-                        className={`flex items-center justify-between gap-2 border-l-[3px] px-3 py-2.5 ${
-                          item.rank === 1
-                            ? "border-l-[var(--m-brand-text)]"
-                            : "border-l-transparent"
-                        }`}
+                        className="relative flex items-center justify-between gap-2 border-b border-[var(--m-border-subtle)] pl-3.5 pr-3 py-2.5 last:border-b-0"
                       >
+                        {item.rank === 1 && (
+                          <span
+                            aria-hidden
+                            className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[var(--m-brand-text)]"
+                          />
+                        )}
                         <div className="flex min-w-0 items-center gap-2.5">
                           <span
                             className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold ${getRankBadgeClass(
@@ -1745,6 +1877,331 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
   );
 }
 
+/** 复用移动端赛况比赛卡片（供淘汰赛轮次视图与循环赛轮次视图共用） */
+function MobileStageMatchCard({
+  match: m,
+  disciplineName,
+  onSelectMatch,
+}: {
+  match: MatchItem;
+  disciplineName?: string;
+  onSelectMatch: (m: MatchItem) => void;
+}) {
+  const rec = getMatchExecution(m.id);
+  const finished = rec.state === "FINISHED";
+  const toFinish = !finished && isMatchToFinish(rec);
+  const lockedBye = m.status === "locked" || m.away === "轮空";
+  const executable = isMatchExecutable(m);
+  return (
+    <button
+      type="button"
+      disabled={lockedBye}
+      onClick={() => onSelectMatch(m)}
+      className={`flex w-full flex-col gap-1.5 rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] px-3 py-2.5 text-left ${
+        lockedBye ? "opacity-70" : "active:bg-[var(--m-subtle)]"
+      }`}
+    >
+      <div className="w-full truncate text-[10.5px] font-semibold text-[var(--m-brand-text)]">
+        {formatMatchDisplayName(m, { disciplineName })}
+      </div>
+
+      <div className="flex w-full items-center justify-between gap-2.5">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex min-w-0 items-center gap-1.5 text-[13.5px] font-semibold text-[var(--m-fg)]">
+            <span className="truncate">{m.home}</span>
+            <TeamSideBadge side="home" matchId={m.id} size="xs" />
+            <span
+              className={`shrink-0 font-mono text-[12.5px] ${
+                toFinish ? "text-[var(--m-amber-text)]" : "text-[var(--m-brand-text)]"
+              }`}
+            >
+              {finished || toFinish
+                ? `${rec.homeScore ?? 0} : ${rec.awayScore ?? 0}${
+                    finished && rec.penaltyHome !== undefined
+                      ? ` (点${rec.penaltyHome}:${rec.penaltyAway})`
+                      : ""
+                  }`
+                : "vs"}
+            </span>
+            <TeamSideBadge side="away" matchId={m.id} size="xs" />
+            <span className="truncate">{m.away}</span>
+          </div>
+          <div className="truncate text-[10.5px] text-[var(--m-fg-muted)]">
+            {lockedBye
+              ? "首轮轮空自动晋级"
+              : m.date
+                ? `${m.date} ${m.time ?? ""} · ${m.venue ?? ""}`
+                : "时间待排"}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {lockedBye ? (
+            <span className="inline-flex min-w-[44px] items-center justify-center rounded-full bg-[var(--m-subtle)] px-2 py-0.5 text-[10px] font-medium text-[var(--m-fg-muted)]">
+              轮空
+            </span>
+          ) : finished ? (
+            <span className="inline-flex min-w-[44px] items-center justify-center rounded-full bg-[var(--m-brand-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--m-brand-text)]">
+              查看
+            </span>
+          ) : toFinish ? (
+            <span className="inline-flex min-w-[44px] items-center justify-center rounded-full border border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--m-amber-text)]">
+              待完赛
+            </span>
+          ) : (
+            <span
+              className={`inline-flex min-w-[44px] items-center justify-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                executable
+                  ? "bg-[var(--m-amber-soft)] text-[var(--m-amber-text)]"
+                  : "bg-[var(--m-subtle)] text-[var(--m-fg-muted)]"
+              }`}
+            >
+              {executable ? "录入" : "待定"}
+            </span>
+          )}
+          {!lockedBye && (
+            <ChevronRight className="h-[18px] w-[18px] text-[var(--m-fg-faint)]" />
+          )}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function groupMatchesByRound(
+  matches: MatchItem[],
+  defaultRound = "第 1 轮"
+): { round: string; matches: MatchItem[] }[] {
+  const groups: { round: string; matches: MatchItem[] }[] = [];
+  matches.forEach((m) => {
+    const key = m.round || defaultRound;
+    let bucket = groups.find((g) => g.round === key);
+    if (!bucket) {
+      bucket = { round: key, matches: [] };
+      groups.push(bucket);
+    }
+    bucket.matches.push(m);
+  });
+  return groups;
+}
+
+/** 按轮次分组渲染阶段赛程与赛果卡片（支持单行「组别下拉 + 轮次横滑」筛选与进行中圆点标记） */
+function MobileRoundMatchGroups({
+  matches,
+  groupOptions,
+  selectedGroup: controlledGroup,
+  onSelectGroup,
+  disciplineName,
+  onSelectMatch,
+  minRoundsForFilter = 4,
+  minMatchesForFilter = 8,
+  emptyText = "暂无已生成比赛场次",
+}: {
+  matches: MatchItem[];
+  groupOptions?: string[];
+  selectedGroup?: string;
+  onSelectGroup?: (group: string) => void;
+  disciplineName?: string;
+  onSelectMatch: (m: MatchItem) => void;
+  minRoundsForFilter?: number;
+  minMatchesForFilter?: number;
+  emptyText?: string;
+}) {
+  const [internalGroup, setInternalGroup] = React.useState<string>("all");
+  const [selectedRound, setSelectedRound] = React.useState<string>("all");
+  const [groupMenuOpen, setGroupMenuOpen] = React.useState(false);
+
+  const hasGroups = (groupOptions?.length ?? 0) > 1;
+  const activeGroupRaw = controlledGroup ?? internalGroup;
+  const activeGroup =
+    hasGroups && activeGroupRaw !== "all" && groupOptions?.includes(activeGroupRaw)
+      ? activeGroupRaw
+      : "all";
+
+  const handleGroupChange = (nextGroup: string) => {
+    if (onSelectGroup) {
+      onSelectGroup(nextGroup);
+    } else {
+      setInternalGroup(nextGroup);
+    }
+    setSelectedRound("all");
+    setGroupMenuOpen(false);
+  };
+
+  const groupFilteredMatches = React.useMemo(() => {
+    if (!hasGroups || activeGroup === "all") return matches;
+    return matches.filter((m) => (m.group ?? "A 组") === activeGroup);
+  }, [matches, hasGroups, activeGroup]);
+
+  const roundBuckets = React.useMemo(
+    () => groupMatchesByRound(groupFilteredMatches),
+    [groupFilteredMatches]
+  );
+
+  const activeRound =
+    selectedRound !== "all" && roundBuckets.some((r) => r.round === selectedRound)
+      ? selectedRound
+      : "all";
+
+  const currentRoundLabel = React.useMemo(
+    () =>
+      roundBuckets.find((grp) =>
+        grp.matches.some(
+          (m) => m.status !== "locked" && getMatchExecution(m.id).state !== "FINISHED"
+        )
+      )?.round,
+    [roundBuckets]
+  );
+
+  const showRoundPills =
+    roundBuckets.length >= minRoundsForFilter &&
+    matches.length >= minMatchesForFilter;
+  const showFilterBar = hasGroups || showRoundPills;
+
+  const visibleBuckets =
+    activeRound === "all"
+      ? roundBuckets
+      : roundBuckets.filter((grp) => grp.round === activeRound);
+
+  if (matches.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--m-border)] bg-[var(--m-surface)] px-4 py-8 text-center text-[11.5px] text-[var(--m-fg-muted)]">
+        {emptyText}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2.5">
+      {showFilterBar && (
+        <div className="relative flex items-center gap-1.5">
+          {hasGroups && groupOptions && (
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setGroupMenuOpen((v) => !v)}
+                className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors ${
+                  activeGroup !== "all"
+                    ? "border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] font-semibold text-[var(--m-brand-text)]"
+                    : "border-[var(--m-border)] bg-[var(--m-surface)] text-[var(--m-fg)]"
+                }`}
+              >
+                <span>{activeGroup === "all" ? "全部组" : activeGroup}</span>
+                <ChevronDown className="h-3 w-3 opacity-75" />
+              </button>
+
+              {groupMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-20"
+                    onClick={() => setGroupMenuOpen(false)}
+                  />
+                  <div className="absolute left-0 top-8 z-30 min-w-[116px] overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-elevated)] p-1 shadow-lg">
+                    {["all", ...groupOptions].map((opt) => {
+                      const selected = opt === activeGroup;
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => handleGroupChange(opt)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11.5px] ${
+                            selected
+                              ? "bg-[var(--m-brand-soft)] font-semibold text-[var(--m-brand-text)]"
+                              : "text-[var(--m-fg)] active:bg-[var(--m-subtle)]"
+                          }`}
+                        >
+                          <span>{opt === "all" ? "全部组" : opt}</span>
+                          {selected && <Check className="h-3 w-3 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {hasGroups && showRoundPills && (
+            <span className="h-3.5 w-px shrink-0 bg-[var(--m-border)]" />
+          )}
+
+          {showRoundPills && (
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              <button
+                type="button"
+                onClick={() => setSelectedRound("all")}
+                className={`inline-flex h-7 shrink-0 items-center rounded-full border px-2.5 text-[11px] font-medium transition-colors ${
+                  activeRound === "all"
+                    ? "border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] font-semibold text-[var(--m-brand-text)]"
+                    : "border-[var(--m-border)] bg-[var(--m-surface)] text-[var(--m-fg-muted)]"
+                }`}
+              >
+                全部
+              </button>
+              {roundBuckets.map((grp) => {
+                const selected = activeRound === grp.round;
+                const isOngoing = grp.round === currentRoundLabel;
+                return (
+                  <button
+                    key={grp.round}
+                    type="button"
+                    onClick={() => setSelectedRound(grp.round)}
+                    className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors ${
+                      selected
+                        ? "border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] font-semibold text-[var(--m-brand-text)]"
+                        : "border-[var(--m-border)] bg-[var(--m-surface)] text-[var(--m-fg-muted)]"
+                    }`}
+                  >
+                    <span>{grp.round}</span>
+                    {isOngoing && (
+                      <span
+                        title="当前进行轮"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--m-brand-text)]"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="space-y-3">
+        {visibleBuckets.map((grp) => {
+          const doneCount = grp.matches.filter(
+            (m) => getMatchExecution(m.id).state === "FINISHED"
+          ).length;
+          return (
+            <div key={grp.round} className="space-y-1.5">
+              <div className="flex items-center justify-between px-0.5 text-[11px]">
+                <span className="font-semibold text-[var(--m-fg)]">
+                  {hasGroups && activeGroup !== "all"
+                    ? `${activeGroup} · ${grp.round}`
+                    : grp.round}
+                </span>
+                <span className="font-mono text-[10px] text-[var(--m-fg-muted)]">
+                  {doneCount}/{grp.matches.length} 完赛
+                </span>
+              </div>
+              <div className="space-y-2">
+                {grp.matches.map((m) => (
+                  <MobileStageMatchCard
+                    key={m.id}
+                    match={m}
+                    disciplineName={disciplineName}
+                    onSelectMatch={onSelectMatch}
+                  />
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** 复用对阵树图与轮次视图（供 DataFoundationScreen 与 F-02D 对阵图二级页共用） */
 function KnockoutBracketBrowser({
   disciplineName,
@@ -1783,7 +2240,7 @@ function KnockoutBracketBrowser({
       <div className="flex items-center justify-between gap-2">
         {hideStagePills ? (
           <div className="text-[12px] font-semibold text-[var(--m-fg)]">
-            {activeKnockoutStage?.name ?? "淘汰赛"}对阵图
+            {activeKnockoutStage?.name ?? "淘汰赛"}赛况
           </div>
         ) : (
           <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
@@ -1858,9 +2315,21 @@ function KnockoutBracketBrowser({
                     <Trophy className="h-3.5 w-3.5 text-[var(--m-amber-text)]" />
                     最终名次落位
                   </span>
-                  <span className="text-[10px] font-normal text-[var(--m-fg-muted)]">
-                    {listPodium.every((s) => s.settled) ? "已全部决出" : "待决赛 / 季军赛决出"}
-                  </span>
+                  {(() => {
+                    const settledCount = listPodium.filter((s) => s.settled).length;
+                    const allSettled = settledCount === listPodium.length;
+                    return (
+                      <span
+                        className={`text-[10px] font-medium ${
+                          allSettled
+                            ? "text-[var(--m-brand-text)]"
+                            : "text-[var(--m-fg-muted)]"
+                        }`}
+                      >
+                        {allSettled ? "已全部决出" : `已决出 ${settledCount}/${listPodium.length}`}
+                      </span>
+                    );
+                  })()}
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {listPodium.map((slot) => (
@@ -1893,79 +2362,15 @@ function KnockoutBracketBrowser({
             );
           })()}
 
-          {activeKnockoutMatches.map((m) => {
-            const rec = getMatchExecution(m.id);
-            const finished = rec.state === "FINISHED";
-            const lockedBye = m.status === "locked" || m.away === "轮空";
-            const executable = isMatchExecutable(m);
-            return (
-              <button
-                key={m.id}
-                type="button"
-                disabled={lockedBye}
-                onClick={() => onSelectMatch(m)}
-                className={`flex w-full flex-col gap-1.5 rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] px-3 py-2.5 text-left ${
-                  lockedBye ? "opacity-70" : "active:bg-[var(--m-subtle)]"
-                }`}
-              >
-                <div className="w-full truncate text-[10.5px] font-semibold text-[var(--m-brand-text)]">
-                  {formatMatchDisplayName(m, { disciplineName })}
-                </div>
-
-                <div className="flex w-full items-center justify-between gap-2.5">
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex min-w-0 items-center gap-1.5 text-[13.5px] font-semibold text-[var(--m-fg)]">
-                      <span className="truncate">{m.home}</span>
-                      <TeamSideBadge side="home" matchId={m.id} size="xs" />
-                      <span className="shrink-0 font-mono text-[12.5px] text-[var(--m-brand-text)]">
-                        {finished
-                          ? `${rec.homeScore ?? 0} : ${rec.awayScore ?? 0}${
-                              rec.penaltyHome !== undefined
-                                ? ` (点${rec.penaltyHome}:${rec.penaltyAway})`
-                                : ""
-                            }`
-                          : "vs"}
-                      </span>
-                      <TeamSideBadge side="away" matchId={m.id} size="xs" />
-                      <span className="truncate">{m.away}</span>
-                    </div>
-                    <div className="truncate text-[10.5px] text-[var(--m-fg-muted)]">
-                      {lockedBye
-                        ? "首轮轮空自动晋级"
-                        : m.date
-                          ? `${m.date} ${m.time ?? ""} · ${m.venue ?? ""}`
-                          : "时间待排"}
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {lockedBye ? (
-                      <span className="inline-flex min-w-[44px] items-center justify-center rounded-full bg-[var(--m-subtle)] px-2 py-0.5 text-[10px] font-medium text-[var(--m-fg-muted)]">
-                        轮空
-                      </span>
-                    ) : finished ? (
-                      <span className="inline-flex min-w-[44px] items-center justify-center rounded-full bg-[var(--m-brand-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--m-brand-text)]">
-                        查看
-                      </span>
-                    ) : (
-                      <span
-                        className={`inline-flex min-w-[44px] items-center justify-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                          executable
-                            ? "bg-[var(--m-amber-soft)] text-[var(--m-amber-text)]"
-                            : "bg-[var(--m-subtle)] text-[var(--m-fg-muted)]"
-                        }`}
-                      >
-                        {executable ? "录入" : "待定"}
-                      </span>
-                    )}
-                    {!lockedBye && (
-                      <ChevronRight className="h-[18px] w-[18px] text-[var(--m-fg-faint)]" />
-                    )}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
+          <MobileRoundMatchGroups
+            key={activeKnockoutStage?.id ?? "ko"}
+            matches={activeKnockoutMatches}
+            disciplineName={disciplineName}
+            onSelectMatch={onSelectMatch}
+            minRoundsForFilter={4}
+            minMatchesForFilter={12}
+            emptyText="本阶段暂未生成对阵场次"
+          />
         </div>
       )}
     </div>

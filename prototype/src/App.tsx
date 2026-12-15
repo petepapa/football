@@ -28,18 +28,10 @@ import {
   MasterPageView,
 } from "@/projects/master-platform/MasterPageView";
 import { FitnessLayout } from "@/projects/fitness/FitnessLayout";
-import { FitnessChallengePage } from "@/projects/fitness/pages/FitnessChallengePage";
-import { FitnessDashboardPage } from "@/projects/fitness/pages/FitnessDashboardPage";
 import { FitnessDocsPage } from "@/projects/fitness/pages/FitnessDocsPage";
-import { FitnessEventsPage } from "@/projects/fitness/pages/FitnessEventsPage";
-import { FitnessKnockoutPage } from "@/projects/fitness/pages/FitnessKnockoutPage";
 import { FitnessMobilePage } from "@/projects/fitness/pages/FitnessMobilePage";
-import { FitnessRankingsPage } from "@/projects/fitness/pages/FitnessRankingsPage";
-import { FitnessReportPage } from "@/projects/fitness/pages/FitnessReportPage";
-import { FitnessRosterPage } from "@/projects/fitness/pages/FitnessRosterPage";
-import { FitnessSchedulePage } from "@/projects/fitness/pages/FitnessSchedulePage";
-import { FitnessScoringPage } from "@/projects/fitness/pages/FitnessScoringPage";
-import { FitnessSeasonPage } from "@/projects/fitness/pages/FitnessSeasonPage";
+import { FitnessPageView } from "@/projects/fitness/pages/FitnessPageView";
+import { FitnessQaPage } from "@/projects/fitness/pages/FitnessQaPage";
 import { FootballPortalLayout } from "@/portal/FootballPortalLayout";
 import { PortalMatchesPage } from "@/portal/pages/PortalMatchesPage";
 import { PortalMatchDetailPage } from "@/portal/pages/PortalMatchDetailPage";
@@ -120,20 +112,12 @@ export default function App() {
 
             {/* 体测联赛独立子项目 */}
             <Route path="/fitness/docs" element={<FitnessDocsPage />} />
+            <Route path="/fitness/qa" element={<FitnessQaPage />} />
             <Route path="/fitness/mobile" element={<FitnessMobilePage />} />
             <Route path="/fitness" element={<FitnessLayout />}>
-              <Route index element={<Navigate to="/fitness/dashboard" replace />} />
-              <Route path="dashboard" element={<FitnessDashboardPage />} />
-              <Route path="season" element={<FitnessSeasonPage />} />
-              <Route path="events" element={<FitnessEventsPage />} />
-              <Route path="roster" element={<FitnessRosterPage />} />
-              <Route path="schedule" element={<FitnessSchedulePage />} />
-              <Route path="scoring" element={<FitnessScoringPage />} />
-              <Route path="challenge" element={<FitnessChallengePage />} />
-              <Route path="knockout" element={<FitnessKnockoutPage />} />
-              <Route path="rankings" element={<FitnessRankingsPage />} />
-              <Route path="report" element={<FitnessReportPage />} />
-              <Route path="*" element={<Navigate to="/fitness/dashboard" replace />} />
+              <Route index element={<Navigate to="/fitness/page/tournament" replace />} />
+              <Route path="page/:pageId" element={<FitnessPageView />} />
+              <Route path="*" element={<Navigate to="/fitness/page/tournament" replace />} />
             </Route>
 
             {/* 兼容原足球独立链接的重定向 */}

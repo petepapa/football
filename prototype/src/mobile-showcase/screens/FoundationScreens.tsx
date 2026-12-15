@@ -40,10 +40,14 @@ import { toast } from "@/lib/toast";
 import { TeamSideBadge } from "@/components/TeamSideBadge";
 import { MobileBottomSheet, PhoneViewport } from "../PhoneChrome";
 import {
+  getSelectedMobileMatchesTarget,
   setSelectedMobileDataTarget,
   setSelectedMobileMatchEntryMode,
   setSelectedMobileMatchId,
+  setSelectedMobileMatchesTarget,
+  setSelectedMobileTeamsDisciplineId,
   useSelectedMobileMatchId,
+  useSelectedMobileMatchesTarget,
 } from "../mobileSelection";
 import { DataFoundationScreen, MatchBracketMobileScreen } from "./DataMobileScreen";
 import type { MobileScreenContext, MobileScreenDef } from "../types";
@@ -124,22 +128,24 @@ function HomeFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
     icon: React.ElementType;
     to: string;
     transition: "tab" | "push";
+    onSelect?: () => void;
   }[] = [
     {
       label: "设项",
       value: `${disciplines.length} 项`,
       sub: disciplineSub,
       icon: Trophy,
-      to: "F-04",
-      transition: "tab",
+      to: "F-01A",
+      transition: "push",
     },
     {
-      label: "参赛",
+      label: "球队/运动员",
       value: `${entries.length} 队`,
       sub: `${totalPlayers} 名球员`,
       icon: Users,
-      to: "F-04",
-      transition: "tab",
+      to: "F-01B",
+      transition: "push",
+      onSelect: () => setSelectedMobileTeamsDisciplineId("all"),
     },
     {
       label: "比赛",
@@ -148,6 +154,7 @@ function HomeFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
       icon: CalendarRange,
       to: "F-02",
       transition: "tab",
+      onSelect: () => setSelectedMobileMatchesTarget("all", "byDay"),
     },
     {
       label: "表彰",
@@ -266,7 +273,10 @@ function HomeFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                 key={card.label}
                 type="button"
                 data-hotspot="true"
-                onClick={() => ctx.navigate(card.to, card.transition)}
+                onClick={() => {
+                  card.onSelect?.();
+                  ctx.navigate(card.to, card.transition);
+                }}
                 className="flex items-start justify-between rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)] p-3 text-left transition-colors active:bg-[var(--m-subtle)]"
               >
                 <div className="min-w-0 flex-1">
@@ -370,7 +380,10 @@ function HomeFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                   key={d.id}
                   type="button"
                   data-hotspot="true"
-                  onClick={() => ctx.navigate("F-02", "tab")}
+                  onClick={() => {
+                    setSelectedMobileMatchesTarget(d.id, "byDay");
+                    ctx.navigate("F-02", "tab");
+                  }}
                   className="flex w-full items-center justify-between rounded-lg border border-[var(--m-border-subtle)] bg-[var(--m-canvas)] px-2.5 py-2 text-left"
                 >
                   <div className="min-w-0">
@@ -423,10 +436,22 @@ function MatchesFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
   const { disciplines } = usePrototypeState();
   const { assignments } = useDrawState();
 
-  const [disciplineId, setDisciplineId] = React.useState<string>("all");
+  const [disciplineId, setDisciplineId] = React.useState<string>(
+    () => getSelectedMobileMatchesTarget()?.disciplineId ?? "all"
+  );
   const [showDisciplineSheet, setShowDisciplineSheet] = React.useState(false);
   const [bucket, setBucket] = React.useState<"byDay" | "pending" | "toFinish" | "finished">("byDay");
   const [selectedDay, setSelectedDay] = React.useState<string>("all");
+
+  const matchesTarget = useSelectedMobileMatchesTarget();
+  React.useEffect(() => {
+    if (!matchesTarget) return;
+    setDisciplineId(matchesTarget.disciplineId);
+    setSelectedDay("all");
+    if (matchesTarget.bucket) {
+      setBucket(matchesTarget.bucket);
+    }
+  }, [matchesTarget?.nonce]);
 
   const disciplineFullNameMap = React.useMemo(
     () => Object.fromEntries(disciplines.map((d) => [d.id, d.name])),
@@ -1458,11 +1483,11 @@ export const foundationScreens: MobileScreenDef[] = [
     shortDesc: "直连 PC 实时数据 · 右上角扫码 + 4 项直达统计 + 客观待办",
     render: (ctx) => <HomeFoundationScreen ctx={ctx} />,
     spec: {
-      goal: "与 PC 端「赛事概览」完全共享同一份 prototypeStore 实时数据，展示「设项 / 参赛 / 比赛 / 表彰」核心数字并可点击直达处理。",
+      goal: "与 PC 端「赛事概览」完全共享同一份 prototypeStore 实时数据，展示「设项 / 球队/运动员 / 比赛 / 表彰」核心数字并可点击钻取查看明细或直达处理。",
       pcCounterpart: "赛事概览（DashboardPage.tsx）",
       mobileOptimization: [
         "顶栏右上角放纯图标扫码按钮；手机界面内不放任何流程说明文字和副标题。",
-        "顶部 4 张 2×2 可点击统计卡串联四大核心模块，数据直接来自 prototypeStore 与 drawStore。",
+        "顶部 4 张 2×2 可点击统计卡串联四大核心模块：「设项」进入设项与阶段页、「球队/运动员」进入分设项球队与阵容列表，数据直接来自 prototypeStore 与 drawStore。",
       ],
       phaseEvolution: [
         "在 PC 端或移动端执行排期、录分或审名单后，首页数字与待办实时联动更新。",
@@ -1471,6 +1496,20 @@ export const foundationScreens: MobileScreenDef[] = [
         "APP 稳态底部 4 Tab 第 1 项「首页」，纯赛事内管理，无前置赛事列表。",
       ],
       interactions: [
+        {
+          trigger: "点击「设项」统计卡",
+          action: "向左滑入赛事设项总览页（查看全部设项、阶段设置并直达对应比赛与数据）",
+          transition: "push",
+          targetScreenId: "F-01A",
+          targetLabel: "F-01A 赛事设项",
+        },
+        {
+          trigger: "点击「球队/运动员」统计卡",
+          action: "向左滑入分设项球队列表，点击球队查看运动员名单与领队/教练信息",
+          transition: "push",
+          targetScreenId: "F-01B",
+          targetLabel: "F-01B 球队与运动员",
+        },
         {
           trigger: "点击「待排期」待办",
           action: "向左滑入待排期比赛列表",
@@ -1494,12 +1533,12 @@ export const foundationScreens: MobileScreenDef[] = [
         },
       ],
       dataRules: [
-        "设项卡：主数字为设项总数，副文案按各设项实时赛程推导「待编排 / 进行中 / 已完赛」；参赛卡：总队数与总球员数。",
+        "设项卡：主数字为设项总数，副文案按各设项实时赛程推导「待编排 / 进行中 / 已完赛」；球队/运动员卡：总队数与总球员数。",
         "比赛卡：主数字为总场次，副文案以「已完赛」为主轴并在有待排期时附带「待排 N」；表彰卡：主数字明确标注「已颁」，副文案显示可颁项数或「全部已颁」。",
       ],
       edgeCases: [
         "多设项进度各自独立计算，互不阻塞。",
-        "12.11 短期版本口径：移动端首页保证 4 项统计数字准确即可，「参赛球队」和「表彰」两个卡片点击跳转入口暂不做。",
+        "「表彰」卡片当前先跳转 F-03 数据统计页，「设项」与「球队/运动员」已实装钻取页（F-01A / F-01B / F-01C）。",
       ],
     },
   },

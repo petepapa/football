@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
+  Activity,
   ArrowLeft,
   Bell,
   BookOpen,
@@ -13,10 +14,12 @@ import {
   Database,
   GraduationCap,
   Home,
+  Layers,
   LayoutGrid,
   Menu,
   RefreshCw,
   RotateCcw,
+  Settings,
   ShieldCheck,
   Trophy,
   UserCog,
@@ -28,18 +31,25 @@ import { cn } from "@/lib/utils";
 import { MasterPlatformContext } from "./MasterRoleContext";
 import { MasterThemeToggle } from "./MasterThemeToggle";
 import {
+  LONGTERM_GROUPS,
+  LONGTERM_WORKSPACES,
   MENU_GROUPS,
-  MENU_ITEMS,
   ROLES,
+  getItemsForMode,
   getMenuItemById,
   getRoleById,
-  getVisibleGroupsForRole,
-  getVisibleItemsForRole,
+  getVisibleGroupsForModeAndRole,
+  getVisibleItemsForModeAndRole,
+  getVisibleWorkspacesForRole,
+  getWorkspaceById,
+  type ArchitectureMode,
   type RoleId,
+  type WorkspaceId,
 } from "./menuData";
 import "./masterPlatform.css";
 
 const GROUP_ICONS: Record<string, typeof Trophy> = {
+  // 短期过渡版分组
   "tournament-hub": Trophy,
   "registration-insurance": ClipboardList,
   arrangement: CalendarRange,
@@ -49,24 +59,46 @@ const GROUP_ICONS: Record<string, typeof Trophy> = {
   "standards-library": Database,
   organization: Building2,
   "personnel-auth": Users,
+  // 中长期目标版分组
+  "lt-event-hub": Trophy,
+  "lt-registration": ClipboardList,
+  "lt-arrangement": CalendarRange,
+  "lt-execution": LayoutGrid,
+  "lt-academics": BookOpen,
+  "lt-fitness": Activity,
+  "lt-org": Building2,
+  "lt-personnel": Users,
+  "lt-standards": Database,
+  "lt-ops": Bell,
+};
+
+const WORKSPACE_ICONS: Record<WorkspaceId, typeof Trophy> = {
+  "event-center": Trophy,
+  "academic-fitness": GraduationCap,
+  foundation: Settings,
 };
 
 interface OpenTab {
   id: string;
   title: string;
   path: string;
+  workspaceId?: WorkspaceId;
 }
 
 export function MasterPlatformLayout() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
 
-  // 默认按最高权限（全国总控管理员）展示
+  // 默认展示「中长期目标版」+ 最高权限（L1 全国总控）+「赛事中心」工作台
+  const [archMode, setArchModeState] = React.useState<ArchitectureMode>("longterm");
+  const [activeWorkspaceId, setActiveWorkspaceIdState] =
+    React.useState<WorkspaceId>("event-center");
   const [roleId, setRoleIdState] = React.useState<RoleId>("national_admin");
   const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false);
-  const [expandedGroupIds, setExpandedGroupIds] = React.useState<string[]>(() =>
-    MENU_GROUPS.map((g) => g.id)
-  );
+  const [expandedGroupIds, setExpandedGroupIds] = React.useState<string[]>(() => [
+    ...LONGTERM_GROUPS.map((g) => g.id),
+    ...MENU_GROUPS.map((g) => g.id),
+  ]);
   const [roleMenuOpen, setRoleMenuOpen] = React.useState(false);
   const [tabActionsOpen, setTabActionsOpen] = React.useState(false);
   const [openTabs, setOpenTabs] = React.useState<OpenTab[]>([]);
@@ -74,17 +106,57 @@ export function MasterPlatformLayout() {
   const roleMenuRef = React.useRef<HTMLDivElement>(null);
   const tabActionsRef = React.useRef<HTMLDivElement>(null);
 
-  const currentRole = getRoleById(roleId);
-  const visibleGroups = React.useMemo(() => getVisibleGroupsForRole(roleId), [roleId]);
-  const visibleItems = React.useMemo(() => getVisibleItemsForRole(roleId), [roleId]);
-
   const pageMatch = pathname.match(/^\/master-platform\/page\/([^/]+)/);
   const activePageId = pageMatch?.[1];
   const activeItem = activePageId ? getMenuItemById(activePageId) : undefined;
+  const isOverview =
+    pathname === "/master-platform/overview" || pathname === "/master-platform";
+
+  const currentRole = getRoleById(roleId);
+  const allModeItems = React.useMemo(() => getItemsForMode(archMode), [archMode]);
+  const visibleWorkspaces = React.useMemo(
+    () => getVisibleWorkspacesForRole(roleId),
+    [roleId]
+  );
+
+  // 确保中长期模式下 activeWorkspaceId 对当前角色始终可见
+  const effectiveWorkspaceId = React.useMemo<WorkspaceId>(() => {
+    if (visibleWorkspaces.some((w) => w.workspace.id === activeWorkspaceId)) {
+      return activeWorkspaceId;
+    }
+    return visibleWorkspaces[0]?.workspace.id ?? "event-center";
+  }, [activeWorkspaceId, visibleWorkspaces]);
+
+  const activeWorkspace = getWorkspaceById(effectiveWorkspaceId);
+
+  const visibleGroups = React.useMemo(
+    () =>
+      getVisibleGroupsForModeAndRole(
+        archMode,
+        roleId,
+        archMode === "longterm" ? effectiveWorkspaceId : undefined
+      ),
+    [archMode, roleId, effectiveWorkspaceId]
+  );
+
+  const visibleItemsInSidebar = React.useMemo(
+    () =>
+      getVisibleItemsForModeAndRole(
+        archMode,
+        roleId,
+        archMode === "longterm" ? effectiveWorkspaceId : undefined
+      ),
+    [archMode, roleId, effectiveWorkspaceId]
+  );
+
+  const totalVisibleItemsForRole = React.useMemo(
+    () => getVisibleItemsForModeAndRole(archMode, roleId),
+    [archMode, roleId]
+  );
+
   const activeGroup = activeItem
-    ? MENU_GROUPS.find((g) => g.id === activeItem.groupId)
+    ? [...LONGTERM_GROUPS, ...MENU_GROUPS].find((g) => g.id === activeItem.groupId)
     : undefined;
-  const isOverview = pathname === "/master-platform/overview" || pathname === "/master-platform";
 
   // 点击外部关闭下拉菜单
   React.useEffect(() => {
@@ -100,9 +172,14 @@ export function MasterPlatformLayout() {
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, []);
 
-  // 打开页面时同步加入页签条并展开所属分组
+  // 打开页面时同步所属模式、所属工作台、展开分组并加入多页签条
   React.useEffect(() => {
     if (!activeItem) return;
+    const itemMode: ArchitectureMode = activeItem.workspaceId ? "longterm" : "shortterm";
+    setArchModeState((prev) => (prev === itemMode ? prev : itemMode));
+    if (activeItem.workspaceId) {
+      setActiveWorkspaceIdState(activeItem.workspaceId);
+    }
     setExpandedGroupIds((prev) =>
       prev.includes(activeItem.groupId) ? prev : [...prev, activeItem.groupId]
     );
@@ -114,28 +191,83 @@ export function MasterPlatformLayout() {
           id: activeItem.id,
           title: activeItem.title,
           path: `/master-platform/page/${activeItem.id}`,
+          workspaceId: activeItem.workspaceId,
         },
       ];
     });
   }, [activeItem]);
 
-  // 切换角色权限时保持当前页面或自动平滑落位到有权限页面，同时清理无权页签
-  const handleSelectRole = (nextRole: RoleId) => {
-    setRoleIdState(nextRole);
-    setRoleMenuOpen(false);
+  // 切换顶栏工作台
+  const handleSelectWorkspace = React.useCallback(
+    (nextWsId: WorkspaceId) => {
+      setActiveWorkspaceIdState(nextWsId);
+      setExpandedGroupIds((prev) => {
+        const wsGroupIds = LONGTERM_GROUPS.filter((g) => g.workspaceId === nextWsId).map(
+          (g) => g.id
+        );
+        return Array.from(new Set([...prev, ...wsGroupIds]));
+      });
 
-    const nextVisibleIds = new Set(getVisibleItemsForRole(nextRole).map((i) => i.id));
-    setOpenTabs((prev) => prev.filter((t) => nextVisibleIds.has(t.id)));
-
-    if (activeItem && !nextVisibleIds.has(activeItem.id)) {
-      const firstVisible = getVisibleItemsForRole(nextRole)[0];
-      if (firstVisible) {
-        navigate(`/master-platform/page/${firstVisible.id}`, { replace: true });
-      } else {
-        navigate("/master-platform/overview", { replace: true });
+      if (!isOverview && activeItem?.workspaceId !== nextWsId) {
+        const firstInWs = getVisibleItemsForModeAndRole("longterm", roleId, nextWsId)[0];
+        if (firstInWs) {
+          navigate(`/master-platform/page/${firstInWs.id}`);
+        } else {
+          navigate("/master-platform/overview");
+        }
       }
-    }
-  };
+    },
+    [activeItem, isOverview, navigate, roleId]
+  );
+
+  // 切换架构演进模式（中长期目标版 ⇄ 短期过渡版）
+  const handleSelectArchMode = React.useCallback(
+    (nextMode: ArchitectureMode) => {
+      if (nextMode === archMode) return;
+      setArchModeState(nextMode);
+      setOpenTabs([]);
+      if (nextMode === "longterm") {
+        const firstWs = getVisibleWorkspacesForRole(roleId)[0]?.workspace.id ?? "event-center";
+        setActiveWorkspaceIdState(firstWs);
+      }
+      navigate("/master-platform/overview");
+    },
+    [archMode, navigate, roleId]
+  );
+
+  // 切换角色权限时平滑同步工作台、可访问页签与当前路由
+  const handleSelectRole = React.useCallback(
+    (nextRole: RoleId) => {
+      setRoleIdState(nextRole);
+      setRoleMenuOpen(false);
+
+      const nextVisibleAll = getVisibleItemsForModeAndRole(archMode, nextRole);
+      const nextVisibleIds = new Set(nextVisibleAll.map((i) => i.id));
+      setOpenTabs((prev) => prev.filter((t) => nextVisibleIds.has(t.id)));
+
+      let targetWs = activeWorkspaceId;
+      if (archMode === "longterm") {
+        const nextWorkspaces = getVisibleWorkspacesForRole(nextRole);
+        if (!nextWorkspaces.some((w) => w.workspace.id === targetWs)) {
+          targetWs = nextWorkspaces[0]?.workspace.id ?? "event-center";
+          setActiveWorkspaceIdState(targetWs);
+        }
+      }
+
+      if (activeItem && !nextVisibleIds.has(activeItem.id)) {
+        const preferred =
+          archMode === "longterm"
+            ? getVisibleItemsForModeAndRole("longterm", nextRole, targetWs)[0]
+            : nextVisibleAll[0];
+        if (preferred) {
+          navigate(`/master-platform/page/${preferred.id}`, { replace: true });
+        } else {
+          navigate("/master-platform/overview", { replace: true });
+        }
+      }
+    },
+    [activeItem, activeWorkspaceId, archMode, navigate]
+  );
 
   const toggleGroup = (groupId: string) => {
     if (sidebarCollapsed) {
@@ -173,42 +305,49 @@ export function MasterPlatformLayout() {
     navigate("/master-platform/overview");
   };
 
-  const ctxValue = React.useMemo(() => ({ roleId, setRoleId: handleSelectRole }), [roleId]);
+  const ctxValue = React.useMemo(
+    () => ({
+      roleId,
+      setRoleId: handleSelectRole,
+      archMode,
+      setArchMode: handleSelectArchMode,
+      activeWorkspaceId: effectiveWorkspaceId,
+      setActiveWorkspaceId: handleSelectWorkspace,
+    }),
+    [
+      roleId,
+      handleSelectRole,
+      archMode,
+      handleSelectArchMode,
+      effectiveWorkspaceId,
+      handleSelectWorkspace,
+    ]
+  );
 
   return (
     <MasterPlatformContext.Provider value={ctxValue}>
       <div className="mp-root flex min-h-screen flex-col">
         {/* 1. 测试系统风格皇室蓝顶部导航条 */}
-        <header className="mp-header sticky top-0 z-40 flex h-[52px] shrink-0 items-center justify-between gap-3 px-4">
-          <div className="flex min-w-0 items-center gap-3">
-            {/* 品牌标识 */}
+        <header className="mp-header sticky top-0 z-40 flex h-[54px] shrink-0 items-center justify-between gap-2 px-3.5 sm:px-4">
+          {/* 左侧：品牌 + 折叠 + 顶栏工作台切换（中长期版） */}
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => navigate("/master-platform/overview")}
-              className="flex shrink-0 items-center gap-2.5 text-left"
-              title="回到菜单结构总览"
+              className="flex shrink-0 items-center gap-2 text-left"
+              title="回到架构总览与对照表"
             >
               <img
                 src={huoliLogo}
                 alt="全国学生健康活力大赛"
                 className="h-8 w-8 rounded-full bg-white p-0.5 shadow-sm"
               />
-              <div className="leading-tight">
-                <div className="flex items-center gap-2">
-                  <span className="text-[15px] font-semibold tracking-tight text-white">
-                    全国学生健康活力大赛
-                  </span>
-                  <span className="hidden rounded border border-white/25 bg-white/15 px-1.5 py-0.5 text-[10.5px] font-medium text-white sm:inline-block">
-                    赛事总平台原型设计
-                  </span>
-                </div>
-              </div>
+              <span className="hidden text-[14.5px] font-semibold tracking-tight text-white xl:inline">
+                全国学生健康活力大赛
+              </span>
             </button>
 
-            <div className="hidden h-4 w-px bg-white/20 md:block" />
-
-            {/* 折叠菜单 & 刷新 */}
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-0.5">
               <button
                 type="button"
                 onClick={() => setSidebarCollapsed((v) => !v)}
@@ -222,47 +361,105 @@ export function MasterPlatformLayout() {
                 type="button"
                 onClick={() => navigate("/master-platform/overview")}
                 className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white/85 transition-colors hover:bg-white/15 hover:text-white"
-                title="回到菜单结构总览"
-                aria-label="回到菜单结构总览"
+                title="回到架构总览与对照表"
+                aria-label="回到架构总览与对照表"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            {/* 面包屑 */}
-            <nav
-              aria-label="当前位置"
-              className="hidden min-w-0 items-center gap-1.5 text-[12.5px] text-white/80 lg:flex"
-            >
-              <Home className="h-3.5 w-3.5 shrink-0 text-white/75" />
-              <span>/</span>
-              {isOverview ? (
-                <span className="truncate font-medium text-white">菜单结构梳理总览</span>
-              ) : (
-                <>
-                  <span className="truncate">{activeGroup?.title ?? "功能菜单"}</span>
-                  <span>/</span>
-                  <span className="truncate font-medium text-white">{activeItem?.title}</span>
-                </>
-              )}
-            </nav>
+            {archMode === "longterm" ? (
+              <nav aria-label="一级业务工作台" className="mp-workspace-nav">
+                {visibleWorkspaces.map(({ workspace, itemCount }) => {
+                  const WsIcon = WORKSPACE_ICONS[workspace.id];
+                  const active = workspace.id === effectiveWorkspaceId;
+                  return (
+                    <button
+                      key={workspace.id}
+                      type="button"
+                      onClick={() => handleSelectWorkspace(workspace.id)}
+                      className={cn(
+                        "mp-workspace-pill",
+                        active && "mp-workspace-pill-active"
+                      )}
+                      title={workspace.subtitle}
+                    >
+                      <WsIcon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{workspace.shortTitle}</span>
+                      <span
+                        className={cn(
+                          "hidden rounded px-1 py-px font-mono text-[10px] xl:inline",
+                          active
+                            ? "bg-blue-600/10 text-blue-800 dark:bg-slate-900/20 dark:text-slate-950"
+                            : "bg-white/15 text-white/85"
+                        )}
+                      >
+                        {itemCount}
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+            ) : (
+              <nav
+                aria-label="当前位置"
+                className="hidden min-w-0 items-center gap-1.5 text-[12.5px] text-white/80 lg:flex"
+              >
+                <Home className="h-3.5 w-3.5 shrink-0 text-white/75" />
+                <span>/</span>
+                {isOverview ? (
+                  <span className="truncate font-medium text-white">短期过渡版总览</span>
+                ) : (
+                  <>
+                    <span className="truncate">{activeGroup?.title ?? "功能菜单"}</span>
+                    <span>/</span>
+                    <span className="truncate font-medium text-white">{activeItem?.title}</span>
+                  </>
+                )}
+              </nav>
+            )}
           </div>
 
-          {/* 右侧：当前用户级别展示 + 权限切换 + 暗黑模式按钮 + 返回项目首页 */}
-          <div className="flex shrink-0 items-center gap-2">
+          {/* 右侧：架构模式切换 + 权限级别切换 + 暗黑模式 + 返回首页 */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* 架构版本切换器 */}
+            <div className="mp-mode-switch" title="切换中长期三工作台模式与短期九组过渡模式">
+              <button
+                type="button"
+                onClick={() => handleSelectArchMode("longterm")}
+                className={cn(
+                  "mp-mode-btn inline-flex items-center gap-1",
+                  archMode === "longterm" && "mp-mode-btn-active"
+                )}
+              >
+                <Layers className="hidden h-3 w-3 sm:inline" />
+                <span>中长期目标</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectArchMode("shortterm")}
+                className={cn(
+                  "mp-mode-btn",
+                  archMode === "shortterm" && "mp-mode-btn-active"
+                )}
+              >
+                <span>短期过渡</span>
+              </button>
+            </div>
+
             {/* 当前用户级别徽章与切换器 */}
             <div className="relative" ref={roleMenuRef}>
               <button
                 type="button"
                 onClick={() => setRoleMenuOpen((v) => !v)}
-                className="mp-header-btn inline-flex h-8 items-center gap-2 rounded-md px-2.5 text-[12px]"
-                title="切换用户权限级别，验证不同权限下的菜单一致性"
+                className="mp-header-btn inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12px]"
+                title="切换用户权限级别，验证不同权限下的工作台与菜单一致性"
               >
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
-                <span className="hidden rounded bg-white/20 px-1.5 py-px font-mono text-[10.5px] font-semibold text-white xl:inline">
+                <span className="hidden rounded bg-white/20 px-1.5 py-px font-mono text-[10.5px] font-semibold text-white 2xl:inline">
                   {currentRole.levelBadge}
                 </span>
-                <span className="max-w-[140px] truncate font-medium text-white">
+                <span className="max-w-[110px] truncate font-medium text-white sm:max-w-[140px]">
                   {currentRole.shortTitle}
                 </span>
                 <ChevronDown className="h-3.5 w-3.5 opacity-80" />
@@ -270,10 +467,13 @@ export function MasterPlatformLayout() {
 
               {roleMenuOpen && (
                 <div
-                  className="mp-card absolute right-0 top-[calc(100%+6px)] z-50 w-[340px] p-2"
+                  className="mp-card absolute right-0 top-[calc(100%+6px)] z-50 w-[356px] p-2"
                   style={{ boxShadow: "var(--mp-shadow-md)" }}
                 >
-                  <div className="border-b px-2.5 pb-2 pt-1" style={{ borderColor: "var(--mp-border)" }}>
+                  <div
+                    className="border-b px-2.5 pb-2 pt-1"
+                    style={{ borderColor: "var(--mp-border)" }}
+                  >
                     <div className="flex items-center justify-between">
                       <span className="text-[12px] font-semibold" style={{ color: "var(--mp-text)" }}>
                         当前用户权限级别预览
@@ -285,17 +485,21 @@ export function MasterPlatformLayout() {
                           color: "var(--mp-primary)",
                         }}
                       >
-                        菜单顺序保持一致
+                        {archMode === "longterm" ? "工作台+菜单对齐" : "菜单顺序一致"}
                       </span>
                     </div>
-                    <p className="mt-1 text-[11px] leading-relaxed" style={{ color: "var(--mp-text-muted)" }}>
-                      原型默认以最高权限展示；切换不同级别仅按权限隐藏无权菜单，名称、分组与排序完全一致。
+                    <p
+                      className="mt-1 text-[11px] leading-relaxed"
+                      style={{ color: "var(--mp-text-muted)" }}
+                    >
+                      默认以最高权限（L1）展示；切换低权限角色时自动隐藏无权工作台或菜单，保留项名称与顺序保持一致。
                     </p>
                   </div>
                   <div className="mt-1.5 space-y-1">
                     {ROLES.map((role) => {
                       const selected = role.id === roleId;
-                      const count = getVisibleItemsForRole(role.id).length;
+                      const count = getVisibleItemsForModeAndRole(archMode, role.id).length;
+                      const wsCount = getVisibleWorkspacesForRole(role.id).length;
                       return (
                         <button
                           key={role.id}
@@ -318,7 +522,9 @@ export function MasterPlatformLayout() {
                                   border: "1px solid var(--mp-border)",
                                 }}
                               >
-                                {role.levelBadge.split(" · ")[0]} · {count}/{MENU_ITEMS.length}项
+                                {archMode === "longterm"
+                                  ? `${wsCount}域 · ${count}/${allModeItems.length}`
+                                  : `${role.levelBadge.split(" · ")[0]} · ${count}/${allModeItems.length}`}
                               </span>
                             </div>
                             <div
@@ -348,7 +554,7 @@ export function MasterPlatformLayout() {
               title="返回原型平台首页"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">返回首页</span>
+              <span className="hidden xl:inline">返回首页</span>
             </button>
           </div>
         </header>
@@ -359,31 +565,68 @@ export function MasterPlatformLayout() {
           <aside
             className={cn(
               "mp-sidebar flex shrink-0 flex-col transition-all duration-200",
-              sidebarCollapsed ? "w-[64px]" : "w-[236px]"
+              sidebarCollapsed ? "w-[64px]" : "w-[240px]"
             )}
           >
-            {/* 菜单统计提示头 */}
+            {/* 工作台标识头 / 统计头 */}
             {!sidebarCollapsed && (
               <div
-                className="flex items-center justify-between border-b px-3.5 py-2.5 text-[11.5px]"
-                style={{ borderColor: "var(--mp-border)", color: "var(--mp-text-muted)" }}
+                className="border-b px-3.5 py-2.5"
+                style={{ borderColor: "var(--mp-border)" }}
               >
-                <span className="font-medium">
-                  可见菜单：{visibleGroups.length} 组 · {visibleItems.length}/{MENU_ITEMS.length} 项
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const allIds = visibleGroups.map((v) => v.group.id);
-                    setExpandedGroupIds((prev) =>
-                      prev.length === allIds.length ? [] : allIds
-                    );
-                  }}
-                  className="text-[11px] hover:underline"
-                  style={{ color: "var(--mp-primary)" }}
+                {archMode === "longterm" && (
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <span
+                      className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold"
+                      style={{ color: "var(--mp-primary)" }}
+                    >
+                      {React.createElement(WORKSPACE_ICONS[effectiveWorkspaceId], {
+                        className: "h-3.5 w-3.5",
+                      })}
+                      {activeWorkspace.title}
+                    </span>
+                    <span
+                      className="rounded px-1.5 py-px text-[10px]"
+                      style={{
+                        backgroundColor: "var(--mp-primary-soft)",
+                        color: "var(--mp-primary)",
+                      }}
+                    >
+                      中长期工作台
+                    </span>
+                  </div>
+                )}
+
+                <div
+                  className="flex items-center justify-between text-[11.5px]"
+                  style={{ color: "var(--mp-text-muted)" }}
                 >
-                  {expandedGroupIds.length >= visibleGroups.length ? "全部收起" : "全部展开"}
-                </button>
+                  <span className="font-medium">
+                    {archMode === "longterm"
+                      ? `本域可见：${visibleGroups.length} 组 · ${visibleItemsInSidebar.length} 项`
+                      : `可见菜单：${visibleGroups.length} 组 · ${totalVisibleItemsForRole.length}/${allModeItems.length} 项`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const visibleIds = visibleGroups.map((v) => v.group.id);
+                      const allExpanded = visibleIds.every((id) =>
+                        expandedGroupIds.includes(id)
+                      );
+                      setExpandedGroupIds((prev) =>
+                        allExpanded
+                          ? prev.filter((id) => !visibleIds.includes(id))
+                          : Array.from(new Set([...prev, ...visibleIds]))
+                      );
+                    }}
+                    className="text-[11px] hover:underline"
+                    style={{ color: "var(--mp-primary)" }}
+                  >
+                    {visibleGroups.every((v) => expandedGroupIds.includes(v.group.id))
+                      ? "收起"
+                      : "展开"}
+                  </button>
+                </div>
               </div>
             )}
 
@@ -399,7 +642,11 @@ export function MasterPlatformLayout() {
                     <button
                       type="button"
                       onClick={() => toggleGroup(group.id)}
-                      title={sidebarCollapsed ? `${group.title}（${items.length}项）` : group.subtitle}
+                      title={
+                        sidebarCollapsed
+                          ? `${group.title}（${items.length}项）`
+                          : group.subtitle
+                      }
                       className={cn(
                         "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors",
                         hasActiveLeaf ? "font-semibold" : "font-medium",
@@ -433,18 +680,32 @@ export function MasterPlatformLayout() {
                       <div className="mt-0.5 space-y-0.5 pl-6 pr-1">
                         {items.map((item) => {
                           const active = item.id === activePageId;
+                          const isMerged = Boolean(item.innerTabs?.length);
                           return (
                             <button
                               key={item.id}
                               type="button"
                               onClick={() => navigate(`/master-platform/page/${item.id}`)}
                               className={cn(
-                                "flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[12.5px]",
+                                "flex w-full items-center justify-between gap-1.5 rounded-md px-2.5 py-1.5 text-left text-[12.5px]",
                                 active ? "mp-nav-leaf-active" : "mp-nav-leaf"
                               )}
                             >
                               <span className="truncate">{item.title}</span>
-                              {item.title !== item.originalTitle && (
+                              {isMerged ? (
+                                <span
+                                  className="shrink-0 rounded px-1 py-px text-[9.5px]"
+                                  style={{
+                                    backgroundColor: active
+                                      ? "var(--mp-card-bg)"
+                                      : "var(--mp-purple-soft)",
+                                    color: active ? "var(--mp-primary)" : "var(--mp-purple)",
+                                  }}
+                                  title="该页面为中长期整合多 Tab 视图"
+                                >
+                                  整合
+                                </span>
+                              ) : item.title !== item.originalTitle ? (
                                 <span
                                   className="shrink-0 rounded px-1 py-px text-[9.5px]"
                                   style={{
@@ -457,7 +718,7 @@ export function MasterPlatformLayout() {
                                 >
                                   已优化
                                 </span>
-                              )}
+                              ) : null}
                             </button>
                           );
                         })}
@@ -477,7 +738,11 @@ export function MasterPlatformLayout() {
                 <div className="font-medium" style={{ color: "var(--mp-text-secondary)" }}>
                   {currentRole.levelBadge} · {currentRole.name}
                 </div>
-                <div className="mt-0.5 truncate">{currentRole.dataScope}</div>
+                <div className="mt-0.5 truncate">
+                  {archMode === "longterm"
+                    ? `共可见 ${visibleWorkspaces.length}/${LONGTERM_WORKSPACES.length} 个工作台 · ${totalVisibleItemsForRole.length}/${allModeItems.length} 项`
+                    : currentRole.dataScope}
+                </div>
               </div>
             )}
           </aside>
@@ -494,14 +759,15 @@ export function MasterPlatformLayout() {
                     "mp-tab-item inline-flex h-[31px] shrink-0 items-center gap-1.5 px-3 text-[12px]",
                     isOverview && "mp-tab-item-active"
                   )}
-                  title="菜单结构总览与新旧对比表"
+                  title="架构总览与新旧对比表"
                 >
                   <Home className="h-3.5 w-3.5" />
-                  <span>总览对照</span>
+                  <span>{archMode === "longterm" ? "中长期架构总览" : "短期总览对照"}</span>
                 </button>
 
                 {openTabs.map((tab) => {
                   const active = activePageId === tab.id;
+                  const tabWs = tab.workspaceId ? getWorkspaceById(tab.workspaceId) : undefined;
                   return (
                     <div
                       key={tab.id}
@@ -515,7 +781,19 @@ export function MasterPlatformLayout() {
                         "mp-tab-item group inline-flex h-[31px] shrink-0 cursor-pointer items-center gap-1.5 px-2.5 text-[12px]",
                         active && "mp-tab-item-active"
                       )}
+                      title={tabWs ? `${tabWs.title} · ${tab.title}` : tab.title}
                     >
+                      {tabWs && (
+                        <span
+                          className="hidden rounded px-1 py-px text-[9.5px] md:inline"
+                          style={{
+                            backgroundColor: "var(--mp-card-bg)",
+                            color: "var(--mp-text-muted)",
+                          }}
+                        >
+                          {tabWs.shortTitle.slice(0, 2)}
+                        </span>
+                      )}
                       <span className="max-w-[130px] truncate">{tab.title}</span>
                       <button
                         type="button"
@@ -587,7 +865,9 @@ export function MasterPlatformLayout() {
                 color: "var(--mp-text-muted)",
               }}
             >
-              全国学生健康活力大赛 · 赛事总平台原型设计（独立菜单与权限架构阶段 · 共 {MENU_GROUPS.length} 组 {MENU_ITEMS.length} 项，0 新增 / 0 删减）
+              {archMode === "longterm"
+                ? `全国学生健康活力大赛 · 赛事总平台原型设计（中长期目标版 · ${LONGTERM_WORKSPACES.length} 大顶栏工作台 / ${LONGTERM_GROUPS.length} 个业务组 / ${allModeItems.length} 个整合页面）`
+                : `全国学生健康活力大赛 · 赛事总平台原型设计（短期过渡版 · 共 ${MENU_GROUPS.length} 组 ${allModeItems.length} 项，0 新增 / 0 删减）`}
             </footer>
           </div>
         </div>

@@ -62,19 +62,19 @@
     --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.035);
   }
 
-  /* 子项目品牌色：体测联赛使用湖蓝主色 */
+  /* 子项目品牌色：体测联赛与赛事总后台统一皇室蓝主色 */
   [data-project="fitness"] {
-    --primary: 205 85% 38%;
-    --ring: 205 75% 45%;
-    --accent: 204 60% 96%;
-    --accent-foreground: 206 60% 20%;
+    --primary: 224 69% 53%;
+    --ring: 224 69% 53%;
+    --accent: 218 100% 96%;
+    --accent-foreground: 224 69% 40%;
   }
   .dark[data-project="fitness"] {
-    --primary: 199 86% 62%;
-    --primary-foreground: 205 60% 8%;
-    --ring: 199 80% 56%;
-    --accent: 204 35% 14%;
-    --accent-foreground: 200 40% 90%;
+    --primary: 222 100% 74%;
+    --primary-foreground: 222 36% 8%;
+    --ring: 222 100% 74%;
+    --accent: 222 48% 22%;
+    --accent-foreground: 220 50% 92%;
   }
 
   * {

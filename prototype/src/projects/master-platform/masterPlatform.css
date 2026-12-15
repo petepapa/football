@@ -42,6 +42,10 @@
   --mp-danger-soft: #fef2f2;
   --mp-danger-border: #fecaca;
 
+  --mp-teal: #0d9488;
+  --mp-teal-soft: #f0fdfa;
+  --mp-teal-border: #99f6e4;
+
   --mp-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
   --mp-shadow-md: 0 4px 14px -4px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04);
 
@@ -91,6 +95,10 @@
   --mp-danger: #f87171;
   --mp-danger-soft: rgba(220, 38, 38, 0.16);
   --mp-danger-border: rgba(248, 113, 113, 0.3);
+
+  --mp-teal: #2dd4bf;
+  --mp-teal-soft: rgba(13, 148, 136, 0.18);
+  --mp-teal-border: rgba(45, 212, 191, 0.32);
 
   --mp-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --mp-shadow-md: 0 8px 24px -6px rgba(0, 0, 0, 0.45);
@@ -211,4 +219,94 @@
   border-color: var(--mp-primary);
   color: var(--mp-primary);
   background-color: var(--mp-primary-soft);
+}
+
+/* 顶栏一级工作台切换（中长期目标版） */
+.mp-workspace-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.mp-workspace-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.mp-workspace-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.82);
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  white-space: nowrap;
+}
+
+.mp-workspace-pill:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.mp-workspace-pill-active {
+  background: #ffffff;
+  color: #1e40af;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
+}
+
+.mp-workspace-pill-active:hover {
+  background: #ffffff;
+  color: #1e40af;
+}
+
+.dark .mp-workspace-pill-active {
+  background: #7aa2ff;
+  color: #0d111a;
+}
+
+.dark .mp-workspace-pill-active:hover {
+  background: #96b6ff;
+  color: #0d111a;
+}
+
+/* 顶栏架构模式切换（中长期目标版 / 短期过渡版） */
+.mp-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.mp-mode-btn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.78);
+  transition: background-color 0.14s ease, color 0.14s ease;
+  white-space: nowrap;
+}
+
+.mp-mode-btn:hover {
+  color: #ffffff;
+}
+
+.mp-mode-btn-active {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-weight: 600;
 }

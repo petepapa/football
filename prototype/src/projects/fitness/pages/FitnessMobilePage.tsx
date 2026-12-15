@@ -1,19 +1,26 @@
-import { MobileShowcaseShell } from "@/platform/components/MobileShowcaseShell";
-import { fitnessMobileFlows } from "../mobile/flows";
-import { useFitnessState } from "../store";
+import { Smartphone } from "lucide-react";
+import "@/projects/master-platform/masterPlatform.css";
 
 export function FitnessMobilePage() {
-  useFitnessState();
-
   return (
-    <MobileShowcaseShell
-      flows={fitnessMobileFlows}
-      headerBadge="体测联赛 · 移动端一级页面框架"
-      title="APP 端一级框架总览（工作台 / 现场测试 / 榜单 / 管理）"
-      subtitle="当前优先落地 PC 端全业务闭环，移动端已完成 APP 稳态 4 Tab 一级页面框架并与 PC 端共享实时数据源（例如在移动端点击「离线补传」，PC 端待办实时清零）。"
-      syncBadgeText="与 PC 端共用同一份体测实时数据"
-      miniprogramTitle="十五中体测成长档案"
-      h5Title="体测联赛宣传栏线上榜"
-    />
+    <div className="mp-root min-h-[calc(100vh-44px)] px-6 py-8">
+      <div className="mx-auto max-w-[1160px]">
+        <div className="mp-card flex min-h-[420px] flex-col items-center justify-center border-dashed p-8 text-center">
+          <div
+            className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl"
+            style={{
+              backgroundColor: "var(--mp-primary-soft)",
+              color: "var(--mp-primary)",
+            }}
+          >
+            <Smartphone className="h-5 w-5" />
+          </div>
+          <h1 className="text-[18px] font-semibold tracking-tight">体测联赛 · 移动端原型</h1>
+          <p className="mt-1.5 text-[12.5px]" style={{ color: "var(--mp-text-muted)" }}>
+            内容待设计，等待后续补充移动端流程与页面
+          </p>
+        </div>
+      </div>
+    </div>
   );
 }

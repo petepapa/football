@@ -1,26 +1,8 @@
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowUpRight, ChevronLeft, CircleHelp, FileText, Globe, Monitor, Smartphone } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, CircleHelp, FileText, Globe, LayoutGrid, Monitor, Smartphone } from "lucide-react";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { cn } from "@/lib/utils";
 import { getProjectByPathname } from "@/platform/registry";
-
-/** 平台标识：抽象奖杯 / 赛道字形 */
-export function PlatformMark({ className }: { className?: string }) {
-  return (
-    <span
-      className={cn(
-        "relative inline-flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-[7px] bg-gradient-to-br from-emerald-400 via-emerald-500 to-sky-500 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_2px_8px_-2px_rgba(16,185,129,0.5)]",
-        className
-      )}
-      aria-hidden="true"
-    >
-      <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none">
-        <path d="M5 16.5c2.5-5.5 11.5-5.5 14 0" stroke="white" strokeWidth="2.2" strokeLinecap="round" />
-        <circle cx="12" cy="8" r="2.6" fill="white" />
-      </svg>
-    </span>
-  );
-}
 
 const barShell =
   "sticky top-0 z-40 border-b border-white/[0.07] bg-[#0c0d10] text-white";
@@ -45,8 +27,8 @@ export function PrototypeBar() {
     return (
       <header className={barShell}>
         <div className="mx-auto flex h-11 max-w-[1200px] items-center justify-between px-6">
-          <div className="flex items-center gap-2.5">
-            <PlatformMark />
+          <div className="flex items-center gap-2">
+            <LayoutGrid className="h-4 w-4 text-white/70" />
             <span className="text-[13px] font-semibold tracking-tight">健康活力大赛</span>
             <span className="text-[12px] text-white/40">/</span>
             <span className="text-[12.5px] text-white/60">原型中心</span>
@@ -67,7 +49,7 @@ export function PrototypeBar() {
     match: (p: string) => boolean;
   }[] = [
     {
-      label: "PC 端",
+      label: currentProject.pcLabel ?? "PC 端",
       path: currentProject.pcEntry,
       icon: Monitor,
       match: (p: string) =>
@@ -78,7 +60,7 @@ export function PrototypeBar() {
         !(currentProject.portalEntry && p.startsWith(currentProject.portalEntry)),
     },
     {
-      label: "移动端（原型）",
+      label: currentProject.mobileLabel ?? "移动端（原型）",
       path: currentProject.mobileEntry,
       icon: Smartphone,
       match: (p: string) => p.startsWith(currentProject.mobileEntry),
@@ -95,7 +77,7 @@ export function PrototypeBar() {
         ]
       : []),
     {
-      label: "开发文档",
+      label: currentProject.docsLabel ?? "开发文档",
       path: currentProject.docsEntry,
       icon: FileText,
       match: (p: string) => p.startsWith(currentProject.docsEntry),
@@ -103,7 +85,7 @@ export function PrototypeBar() {
     ...(currentProject.qaEntry
       ? [
           {
-            label: "规则速查",
+            label: currentProject.qaLabel ?? "规则速查",
             path: currentProject.qaEntry,
             icon: CircleHelp,
             match: (p: string) => p.startsWith(currentProject.qaEntry!),
@@ -118,11 +100,11 @@ export function PrototypeBar() {
         <button
           type="button"
           onClick={() => navigate("/")}
-          className="group inline-flex shrink-0 items-center gap-2 rounded-md py-1 pl-1 pr-2 text-[12px] font-medium text-white/70 transition-colors hover:bg-white/[0.06] hover:text-white"
+          className="group inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[12px] font-medium text-white/70 transition-colors hover:bg-white/[0.06] hover:text-white"
           title="返回原型中心"
         >
           <ChevronLeft className="h-3.5 w-3.5 text-white/40 transition-transform group-hover:-translate-x-0.5 group-hover:text-white/80" />
-          <PlatformMark className="h-[22px] w-[22px] rounded-[6px]" />
+          <LayoutGrid className="h-3.5 w-3.5 text-white/60 transition-colors group-hover:text-white" />
           <span className="hidden sm:inline">原型中心</span>
         </button>
 
@@ -168,7 +150,16 @@ export function PrototypeBar() {
                   onClick={() => navigate(tab.path)}
                   className={cls}
                 >
-                  <Icon className={cn("h-3.5 w-3.5", active ? "text-emerald-300" : "")} />
+                  <Icon
+                    className={cn(
+                      "h-3.5 w-3.5",
+                      active
+                        ? currentProject.id === "fitness"
+                          ? "text-[#7aa2ff]"
+                          : "text-emerald-300"
+                        : ""
+                    )}
+                  />
                   {tab.label}
                 </button>
               );
