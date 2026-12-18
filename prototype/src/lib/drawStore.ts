@@ -70,6 +70,24 @@ export function clearDraw(stageId: string, matchIds: string[]) {
   listeners.forEach((fn) => fn());
 }
 
+/** 对调已抽签场次的官方主客位 */
+export function swapDrawAssignment(matchId: string): boolean {
+  const cur = assignments[matchId];
+  if (!cur || (cur.home === undefined && cur.away === undefined)) {
+    return false;
+  }
+  assignments = {
+    ...assignments,
+    [matchId]: {
+      home: cur.away,
+      away: cur.home,
+    },
+  };
+  persist();
+  listeners.forEach((fn) => fn());
+  return true;
+}
+
 /** 订阅抽签结果；对阵页与阶段页共用同一份状态 */
 export function useDrawState() {
   const [, force] = React.useState(0);

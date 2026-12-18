@@ -18,24 +18,35 @@ import {
 import {
   addStageToUnit,
   applyStagePresetToUnit,
+  createPlaceholderSlots,
   deleteStageFromUnit,
+  drawTieredLineupForTeam,
   generateMatchesForStage,
-  pickSampledPlayersForTeam,
+  getTeamEntryState,
+  substitutePlayerInSameTier,
   updateStageDisciplineReset,
   updateStageFormat,
   updateStageSamplingRule,
   useWorkflowData,
   type StageFormat,
+  type TieredPlayerPick,
+  type TierStrategy,
 } from "../workflowStore";
+
+const stageFieldStyle: React.CSSProperties = {
+  backgroundColor: "var(--mp-card-bg)",
+  borderColor: "var(--mp-border-strong)",
+  color: "var(--mp-text)",
+};
 
 const FORMAT_META: Record<
   StageFormat,
   { label: string; category: "ranking" | "versus"; badge: string }
 > = {
   RANKING_ROUND: {
-    label: "集中成绩排位赛",
+    label: "集中成绩排位赛（非对阵）",
     category: "ranking",
-    badge: "成绩排位",
+    badge: "非对阵 · 成绩排位",
   },
   GROUP_ROUND_ROBIN: {
     label: "分组单循环对阵赛",
@@ -72,10 +83,16 @@ export function FitnessStagesPage() {
   const [newSampleEnabled, setNewSampleEnabled] = React.useState(true);
   const [newSampleSize, setNewSampleSize] = React.useState(6);
   const [newBalanceGender, setNewBalanceGender] = React.useState(true);
+  const [newTierStrategy, setNewTierStrategy] = React.useState<TierStrategy>("CLASS_TERTILES");
+  const [newFairRotation, setNewFairRotation] = React.useState(true);
 
-  // 试抽名单预览
+  // A+B互通：直接在编排页补充占位签位
+  const [slotCountInput, setSlotCountInput] = React.useState(8);
+  const [slotModalOpen, setSlotModalOpen] = React.useState(false);
+
+  // 分档点将试抽名单预览
   const [samplePreview, setSamplePreview] = React.useState<
-    Array<{ teamName: string; players: Array<{ name: string; gender: "M" | "F" }> }>
+    Array<{ stageId: string; teamId: string; teamName: string; picks: TieredPlayerPick[] }>
   >([]);
 
   React.useEffect(() => {
@@ -116,19 +133,41 @@ export function FitnessStagesPage() {
 
   const handlePreviewDraw = (stageId: string) => {
     const stage = unitStages.find((s) => s.id === stageId);
-    if (!stage || unitTeams.length === 0) {
-      toast.info("当前组别暂无已审核班级");
+    const readyTeams = unitTeams.filter((t) => t.students.length > 0);
+    if (!stage || readyTeams.length === 0) {
+      toast.info("当前组别暂无已录入队员的队伍（占位签位/空队可直接编排赛程）");
       return;
     }
-    const preview = unitTeams.slice(0, 4).map((t) => {
-      const picked = pickSampledPlayersForTeam(t, stage.samplingRule);
-      return {
-        teamName: t.name,
-        players: picked.map((p) => ({ name: p.name, gender: p.gender })),
-      };
-    });
+    const preview = readyTeams.slice(0, 4).map((t) => ({
+      stageId: stage.id,
+      teamId: t.id,
+      teamName: t.name,
+      picks: drawTieredLineupForTeam(t, stage.samplingRule),
+    }));
     setSamplePreview(preview);
-    toast.success("已按抽样规则随机抽取本轮出战名单预览");
+    toast.success("已按分档点将规则生成本轮出场名单预览（支持同档平替）");
+  };
+
+  const handleSubstituteInPreview = (stageId: string, teamId: string, outStudentId: string) => {
+    const stage = unitStages.find((s) => s.id === stageId);
+    const team = unitTeams.find((t) => t.id === teamId);
+    if (!stage || !team) return;
+    setSamplePreview((prev) =>
+      prev.map((row) => {
+        if (row.teamId !== teamId) return row;
+        const res = substitutePlayerInSameTier(team, row.picks, outStudentId, stage.samplingRule);
+        if (!res.replacement) {
+          toast.info("该班已无其他可平替队员");
+          return row;
+        }
+        toast.success(
+          res.fallbackUsed
+            ? `已按相邻档位顺延平替：${res.replacement.student.name}（${res.replacement.tierLabel}）`
+            : `已从同档位平替：${res.replacement.student.name}（${res.replacement.tierLabel}）`
+        );
+        return { ...row, picks: res.nextPicks };
+      })
+    );
   };
 
   const openAddStageModal = () => {
@@ -143,7 +182,7 @@ export function FitnessStagesPage() {
   };
 
   const handleApplyPreset = (
-    presetKey: "ranking_then_ko" | "group_then_ko" | "single_ranking",
+    presetKey: "census_then_tiered_pk" | "ranking_then_ko" | "group_then_ko" | "single_ranking",
     label: string
   ) => {
     if (!currentUnit) return;
@@ -217,15 +256,91 @@ export function FitnessStagesPage() {
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={openAddStageModal}
-            className="mp-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12.5px]"
-          >
-            <Plus className="h-4 w-4" />
-            <span>新增阶段</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {currentUnit && (
+              <button
+                type="button"
+                onClick={() => setSlotModalOpen(true)}
+                className="mp-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px]"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>补充占位签位</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openAddStageModal}
+              className="mp-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12.5px]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>新增阶段</span>
+            </button>
+          </div>
         </div>
+
+        {/* A+B 互通：若尚未报名或队伍不足 2 队，直接在编排页定队数生成占位签位 */}
+        {currentUnit && unitTeams.length < 2 && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed p-3.5 text-[12.5px]"
+            style={{
+              borderColor: "var(--mp-primary)",
+              backgroundColor: "var(--mp-primary-soft)",
+            }}
+          >
+            <div>
+              <div className="font-semibold" style={{ color: "var(--mp-primary)" }}>
+                尚未收齐报名名单？可先按预计队数生成占位签位立即编排
+              </div>
+              <div className="mt-0.5 text-[11.5px]" style={{ color: "var(--mp-text-muted)" }}>
+                生成的「签位 1 ~ N」会实时同步到「报名参赛」页，后续报名完成再抽签/指派落位即可。
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {[4, 8, 16].map((cnt) => (
+                <button
+                  key={cnt}
+                  type="button"
+                  onClick={() => setSlotCountInput(cnt)}
+                  className="rounded-md border px-2.5 py-1 text-[12px]"
+                  style={
+                    slotCountInput === cnt
+                      ? {
+                          backgroundColor: "var(--mp-primary)",
+                          borderColor: "var(--mp-primary)",
+                          color: "#ffffff",
+                        }
+                      : stageFieldStyle
+                  }
+                >
+                  {cnt} 队
+                </button>
+              ))}
+              <input
+                type="number"
+                min={2}
+                max={32}
+                value={slotCountInput}
+                onChange={(e) => setSlotCountInput(Number(e.target.value) || 8)}
+                className="w-16 rounded-md border px-2 py-1 text-center text-[12px]"
+                style={stageFieldStyle}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const added = createPlaceholderSlots(
+                    tournament.id,
+                    currentUnit.id,
+                    slotCountInput
+                  );
+                  toast.success(`已生成 ${added} 个占位签位（同步互通至报名页），现在即可编排对阵`);
+                }}
+                className="mp-btn-primary px-3 py-1.5 text-[12px] font-medium"
+              >
+                生成占位签位并开始编排
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* 快捷多阶段赛制模板（排位/对阵自由组合） */}
         {currentUnit && (
@@ -235,6 +350,25 @@ export function FitnessStagesPage() {
               <span className="font-medium">
                 每个阶段可独立选择「成绩排位」或「两方对阵」：
               </span>
+              {supportsRanking && supportsVersus && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleApplyPreset(
+                      "census_then_tiered_pk",
+                      "全员普测排位 → 分档点将淘汰（10人男女各半）"
+                    )
+                  }
+                  className="rounded-md border px-2.5 py-1 font-medium hover:border-[var(--mp-primary)]"
+                  style={{
+                    backgroundColor: "var(--mp-primary-soft)",
+                    borderColor: "var(--mp-primary)",
+                    color: "var(--mp-primary)",
+                  }}
+                >
+                  套用：全员普测排位 → 分档点将淘汰（10人男女各半）
+                </button>
+              )}
               {supportsRanking && supportsVersus && (
                 <button
                   type="button"
@@ -400,14 +534,16 @@ export function FitnessStagesPage() {
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handlePreviewDraw(stg.id)}
-                        className="mp-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px]"
-                      >
-                        <Shuffle className="h-3.5 w-3.5" />
-                        <span>随机试抽名单</span>
-                      </button>
+                      {stg.samplingRule.enabled && (
+                        <button
+                          type="button"
+                          onClick={() => handlePreviewDraw(stg.id)}
+                          className="mp-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px]"
+                        >
+                          <Shuffle className="h-3.5 w-3.5" />
+                          <span>模拟分档点将</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -447,16 +583,39 @@ export function FitnessStagesPage() {
                           <div className="flex flex-wrap gap-1.5">
                             {grp.teamIds.map((tid) => {
                               const team = unitTeams.find((t) => t.id === tid);
+                              const st = team ? getTeamEntryState(team) : "ROSTER_READY";
                               return (
                                 <span
                                   key={tid}
-                                  className="rounded-md border px-2.5 py-1 text-[12px]"
+                                  className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[12px]"
                                   style={{
                                     backgroundColor: "var(--mp-card-subtle)",
                                     borderColor: "var(--mp-border)",
                                   }}
                                 >
-                                  {team?.name ?? tid}
+                                  <span>{team?.name ?? tid}</span>
+                                  {st === "PLACEHOLDER" && (
+                                    <span
+                                      className="rounded px-1 text-[10px]"
+                                      style={{
+                                        backgroundColor: "var(--mp-warning-soft)",
+                                        color: "var(--mp-warning)",
+                                      }}
+                                    >
+                                      待落位
+                                    </span>
+                                  )}
+                                  {st === "ENTITY_EMPTY" && (
+                                    <span
+                                      className="rounded px-1 text-[10px]"
+                                      style={{
+                                        backgroundColor: "var(--mp-primary-soft)",
+                                        color: "var(--mp-primary)",
+                                      }}
+                                    >
+                                      空队
+                                    </span>
+                                  )}
                                 </span>
                               );
                             })}
@@ -466,7 +625,7 @@ export function FitnessStagesPage() {
                     </div>
                   )}
 
-                  {/* 抽样出战规则配置区 */}
+                  {/* 分档点将 / 出战人员规则配置区 */}
                   <div
                     className="rounded-lg border p-3.5"
                     style={{
@@ -474,8 +633,15 @@ export function FitnessStagesPage() {
                       borderColor: "var(--mp-border)",
                     }}
                   >
-                    <div className="mb-2 text-[12.5px] font-semibold">
-                      每场上场人员规则（支持全员上场或随机抽样）
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[12.5px] font-semibold">
+                        每场上场人员规则（全员出战 vs 分档点将）
+                      </span>
+                      {stg.samplingRule.enabled && (
+                        <span className="text-[11px]" style={{ color: "var(--mp-text-muted)" }}>
+                          从班内大名单按成绩档位动态抽取不重复阵容，同场对等对位
+                        </span>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-4 text-[12.5px]">
                       <label className="inline-flex cursor-pointer items-center gap-2">
@@ -500,16 +666,35 @@ export function FitnessStagesPage() {
                             updateStageSamplingRule(stg.id, {
                               ...stg.samplingRule,
                               enabled: true,
+                              tierStrategy: stg.samplingRule.tierStrategy ?? "CLASS_TERTILES",
+                              fairRotation: stg.samplingRule.fairRotation ?? true,
                             })
                           }
                         />
-                        <span>每班随机抽样上场</span>
+                        <span>分档点将（每场按成绩档位动态抽人）</span>
                       </label>
 
                       {stg.samplingRule.enabled && (
                         <>
                           <div className="flex items-center gap-1.5">
-                            <span>每场抽</span>
+                            <span style={{ color: "var(--mp-text-muted)" }}>分档依据：</span>
+                            <select
+                              value={stg.samplingRule.tierStrategy ?? "CLASS_TERTILES"}
+                              onChange={(e) =>
+                                updateStageSamplingRule(stg.id, {
+                                  ...stg.samplingRule,
+                                  tierStrategy: e.target.value as TierStrategy,
+                                })
+                              }
+                              className="rounded border px-2 py-1 text-[12px]"
+                              style={stageFieldStyle}
+                            >
+                              <option value="CLASS_TERTILES">班内成绩均分 3 档（A高 / B中 / C潜）</option>
+                              <option value="GB_FOUR_TIERS">国标体测 4 档（优 / 良 / 及格 / 待提升）</option>
+                            </select>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span>每场点</span>
                             <input
                               type="number"
                               min={2}
@@ -522,11 +707,7 @@ export function FitnessStagesPage() {
                                 })
                               }
                               className="w-16 rounded border px-2 py-1 text-center text-[12.5px]"
-                              style={{
-                                backgroundColor: "var(--mp-card-bg)",
-                                borderColor: "var(--mp-border)",
-                                color: "var(--mp-text)",
-                              }}
+                              style={stageFieldStyle}
                             />
                             <span>人</span>
                           </div>
@@ -541,7 +722,20 @@ export function FitnessStagesPage() {
                                 })
                               }
                             />
-                            <span>男女各半均衡抽取</span>
+                            <span>男女二维分层均衡</span>
+                          </label>
+                          <label className="inline-flex cursor-pointer items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              checked={stg.samplingRule.fairRotation ?? true}
+                              onChange={(e) =>
+                                updateStageSamplingRule(stg.id, {
+                                  ...stg.samplingRule,
+                                  fairRotation: e.target.checked,
+                                })
+                              }
+                            />
+                            <span>最少出场优先轮换</span>
                           </label>
                         </>
                       )}
@@ -579,11 +773,13 @@ export function FitnessStagesPage() {
           </div>
         )}
 
-        {/* 试抽预览区 */}
+        {/* 分档点将试抽预览区（支持同档一键平替） */}
         {samplePreview.length > 0 && (
           <div className="mp-subtle-panel space-y-2.5 p-4">
             <div className="flex items-center justify-between">
-              <span className="text-[13px] font-semibold">本轮随机抽样上场名单预览（前 4 班示例）</span>
+              <span className="text-[13px] font-semibold">
+                本轮「分档点将」出战名单预览（前 4 班示例 · 突发请假可点击同档平替）
+              </span>
               <button
                 type="button"
                 onClick={() => setSamplePreview([])}
@@ -593,30 +789,86 @@ export function FitnessStagesPage() {
                 收起预览
               </button>
             </div>
-            <div className="grid gap-2.5 md:grid-cols-2">
+            <div className="grid gap-3 md:grid-cols-2">
               {samplePreview.map((row) => (
                 <div
-                  key={row.teamName}
+                  key={row.teamId}
                   className="rounded-lg border p-3"
                   style={{
                     backgroundColor: "var(--mp-card-bg)",
                     borderColor: "var(--mp-border)",
                   }}
                 >
-                  <div className="mb-1.5 text-[12.5px] font-semibold">{row.teamName}</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {row.players.map((p, i) => (
-                      <span
-                        key={i}
-                        className="rounded px-2 py-0.5 text-[11.5px]"
+                  <div className="mb-2 flex items-center justify-between text-[12.5px] font-semibold">
+                    <span>{row.teamName}</span>
+                    <span className="text-[11px] font-normal" style={{ color: "var(--mp-text-muted)" }}>
+                      共点将 {row.picks.length} 人
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {row.picks.map((p) => (
+                      <div
+                        key={p.student.id}
+                        className="flex items-center justify-between gap-2 rounded border px-2 py-1 text-[11.5px]"
                         style={{
-                          backgroundColor:
-                            p.gender === "M" ? "var(--mp-primary-soft)" : "var(--mp-warning-soft)",
-                          color: p.gender === "M" ? "var(--mp-primary)" : "var(--mp-warning)",
+                          backgroundColor: "var(--mp-card-subtle)",
+                          borderColor: "var(--mp-border)",
                         }}
                       >
-                        {p.name}({p.gender === "M" ? "男" : "女"})
-                      </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium">{p.student.name}</span>
+                          <span
+                            className="rounded px-1 text-[10px]"
+                            style={{
+                              backgroundColor:
+                                p.student.gender === "M"
+                                  ? "var(--mp-primary-soft)"
+                                  : "var(--mp-warning-soft)",
+                              color:
+                                p.student.gender === "M"
+                                  ? "var(--mp-primary)"
+                                  : "var(--mp-warning)",
+                            }}
+                          >
+                            {p.student.gender === "M" ? "男" : "女"}
+                          </span>
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[10px] font-medium"
+                            style={{
+                              backgroundColor:
+                                p.tierColor === "emerald"
+                                  ? "var(--mp-success-soft)"
+                                  : p.tierColor === "blue"
+                                  ? "var(--mp-primary-soft)"
+                                  : "var(--mp-warning-soft)",
+                              color:
+                                p.tierColor === "emerald"
+                                  ? "var(--mp-success)"
+                                  : p.tierColor === "blue"
+                                  ? "var(--mp-primary)"
+                                  : "var(--mp-warning)",
+                            }}
+                          >
+                            {p.tierLabel}
+                          </span>
+                          <span className="text-[10.5px]" style={{ color: "var(--mp-text-muted)" }}>
+                            基线 {p.student.baselineScore ?? "-"} · 已出 {p.student.appearCount ?? 0} 场
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSubstituteInPreview(row.stageId, row.teamId, p.student.id)
+                          }
+                          className="rounded border px-1.5 py-0.5 text-[10.5px] hover:border-[var(--mp-primary)]"
+                          style={{
+                            borderColor: "var(--mp-border)",
+                            color: "var(--mp-primary)",
+                          }}
+                        >
+                          同档平替
+                        </button>
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -659,7 +911,7 @@ export function FitnessStagesPage() {
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               className="w-full rounded-lg border px-3 py-2"
-              style={{ borderColor: "var(--mp-border)" }}
+              style={stageFieldStyle}
             />
           </div>
 
@@ -723,10 +975,7 @@ export function FitnessStagesPage() {
                 value={newFormat}
                 onChange={(e) => setNewFormat(e.target.value as StageFormat)}
                 className="w-full rounded-lg border px-3 py-2"
-                style={{
-                  backgroundColor: "var(--mp-card-bg)",
-                  borderColor: "var(--mp-border)",
-                }}
+                style={stageFieldStyle}
               >
                 {newStageKind === "ranking" ? (
                   <option value="RANKING_ROUND">集中测试成绩排位赛</option>
@@ -752,7 +1001,7 @@ export function FitnessStagesPage() {
                   value={newAdvanceCount}
                   onChange={(e) => setNewAdvanceCount(Number(e.target.value) || 2)}
                   className="w-full rounded-lg border px-3 py-2"
-                  style={{ borderColor: "var(--mp-border)" }}
+                  style={stageFieldStyle}
                 />
               </div>
             )}
@@ -765,11 +1014,20 @@ export function FitnessStagesPage() {
                 checked={newSampleEnabled}
                 onChange={(e) => setNewSampleEnabled(e.target.checked)}
               />
-              <span>启用每场随机抽样上场</span>
+              <span>启用分档点将（每场按成绩档位动态抽人）</span>
             </label>
             {newSampleEnabled && (
-              <div className="flex flex-wrap items-center gap-3 text-[12.5px]">
-                <span>每班抽</span>
+              <div className="flex flex-wrap items-center gap-3 text-[12px]">
+                <select
+                  value={newTierStrategy}
+                  onChange={(e) => setNewTierStrategy(e.target.value as TierStrategy)}
+                  className="rounded border px-2 py-1"
+                  style={stageFieldStyle}
+                >
+                  <option value="CLASS_TERTILES">班内均分 3 档</option>
+                  <option value="GB_FOUR_TIERS">国标体测 4 档</option>
+                </select>
+                <span>每场点</span>
                 <input
                   type="number"
                   min={2}
@@ -777,7 +1035,7 @@ export function FitnessStagesPage() {
                   value={newSampleSize}
                   onChange={(e) => setNewSampleSize(Number(e.target.value))}
                   className="w-16 rounded border px-2 py-1 text-center"
-                  style={{ borderColor: "var(--mp-border)" }}
+                  style={stageFieldStyle}
                 />
                 <span>人</span>
                 <label className="inline-flex cursor-pointer items-center gap-1.5">
@@ -786,7 +1044,15 @@ export function FitnessStagesPage() {
                     checked={newBalanceGender}
                     onChange={(e) => setNewBalanceGender(e.target.checked)}
                   />
-                  <span>男女各半</span>
+                  <span>男女二维均衡</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={newFairRotation}
+                    onChange={(e) => setNewFairRotation(e.target.checked)}
+                  />
+                  <span>最少出场轮换</span>
                 </label>
               </div>
             )}
@@ -812,6 +1078,8 @@ export function FitnessStagesPage() {
                   enabled: newSampleEnabled,
                   sampleSize: newSampleSize,
                   balanceGender: newBalanceGender,
+                  tierStrategy: newTierStrategy,
+                  fairRotation: newFairRotation,
                 },
                 newAdvanceCount
               );
@@ -824,6 +1092,79 @@ export function FitnessStagesPage() {
             创建并生成赛程
           </button>
         </div>
+      </FitnessModal>
+
+      {/* A+B 互通：补充占位签位弹窗 */}
+      <FitnessModal
+        open={Boolean(slotModalOpen && currentUnit)}
+        onClose={() => setSlotModalOpen(false)}
+        maxWidthClass="max-w-[420px]"
+      >
+        {currentUnit && (
+          <div className="space-y-4 p-5 text-[12.5px]">
+            <h3 className="text-[16px] font-semibold">补充占位签位（与报名页互通）</h3>
+            <p style={{ color: "var(--mp-text-muted)" }}>
+              先生成占位签位即可排定赛程对阵表；待报名收齐后再回到「报名参赛」页一键抽签或指派真实球队。
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {[4, 6, 8, 12, 16].map((cnt) => (
+                <button
+                  key={cnt}
+                  type="button"
+                  onClick={() => setSlotCountInput(cnt)}
+                  className="rounded-lg border px-3 py-1.5"
+                  style={
+                    slotCountInput === cnt
+                      ? {
+                          backgroundColor: "var(--mp-primary)",
+                          borderColor: "var(--mp-primary)",
+                          color: "#ffffff",
+                        }
+                      : stageFieldStyle
+                  }
+                >
+                  {cnt} 队
+                </button>
+              ))}
+            </div>
+            <div>
+              <label className="mb-1 block font-medium">自定义新增签位数</label>
+              <input
+                type="number"
+                min={2}
+                max={32}
+                value={slotCountInput}
+                onChange={(e) => setSlotCountInput(Number(e.target.value) || 8)}
+                className="w-full rounded-lg border px-3 py-2"
+                style={stageFieldStyle}
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSlotModalOpen(false)}
+                className="mp-btn-secondary px-3 py-1.5"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const added = createPlaceholderSlots(
+                    tournament.id,
+                    currentUnit.id,
+                    slotCountInput
+                  );
+                  setSlotModalOpen(false);
+                  toast.success(`已补充 ${added} 个占位签位`);
+                }}
+                className="mp-btn-primary px-4 py-1.5"
+              >
+                确认生成
+              </button>
+            </div>
+          </div>
+        )}
       </FitnessModal>
     </div>
   );

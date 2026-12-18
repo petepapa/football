@@ -31,7 +31,9 @@ import { FitnessLayout } from "@/projects/fitness/FitnessLayout";
 import { FitnessDocsPage } from "@/projects/fitness/pages/FitnessDocsPage";
 import { FitnessMobilePage } from "@/projects/fitness/pages/FitnessMobilePage";
 import { FitnessPageView } from "@/projects/fitness/pages/FitnessPageView";
+import { FitnessParentH5Page } from "@/projects/fitness/pages/FitnessParentH5Page";
 import { FitnessQaPage } from "@/projects/fitness/pages/FitnessQaPage";
+import { SmartRopePage } from "@/projects/smart-rope/SmartRopePage";
 import { FootballPortalLayout } from "@/portal/FootballPortalLayout";
 import { PortalMatchesPage } from "@/portal/pages/PortalMatchesPage";
 import { PortalMatchDetailPage } from "@/portal/pages/PortalMatchDetailPage";
@@ -63,6 +65,10 @@ export default function App() {
           <Routes>
             {/* 平台首页 */}
             <Route path="/" element={<PlatformHomePage />} />
+
+            {/* 智能跳绳 · 独立手机端原型 */}
+            <Route path="/smart-rope" element={<SmartRopePage />} />
+            <Route path="/smart-rope/*" element={<Navigate to="/smart-rope" replace />} />
 
             {/* 赛事总平台原型设计（独立样式与菜单架构原型） */}
             <Route path="/master-platform" element={<MasterPlatformLayout />}>
@@ -114,6 +120,7 @@ export default function App() {
             <Route path="/fitness/docs" element={<FitnessDocsPage />} />
             <Route path="/fitness/qa" element={<FitnessQaPage />} />
             <Route path="/fitness/mobile" element={<FitnessMobilePage />} />
+            <Route path="/fitness/h5-reg" element={<FitnessParentH5Page />} />
             <Route path="/fitness" element={<FitnessLayout />}>
               <Route index element={<Navigate to="/fitness/page/tournament" replace />} />
               <Route path="page/:pageId" element={<FitnessPageView />} />

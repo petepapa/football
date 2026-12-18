@@ -1,15 +1,19 @@
 import { useNavigate } from "react-router-dom";
 import {
   ArrowRight,
+  Bluetooth,
   FileText,
   Globe,
+  Layers,
   LayoutGrid,
   Monitor,
+  Play,
   Smartphone,
   Trophy,
 } from "lucide-react";
 import homeCoverFootball from "@/assets/home-cover-football.jpg";
 import homeCoverMaster from "@/assets/home-cover-master.jpg";
+import homeCoverSmartRope from "@/assets/home-cover-smart-rope.svg";
 import huoliLogo from "@/assets/huoli-logo.svg";
 import { HOME_PROJECTS, PROJECTS, type ProjectId } from "@/platform/registry";
 import { MasterThemeToggle } from "@/projects/master-platform/MasterThemeToggle";
@@ -50,9 +54,9 @@ export function PlatformHomePage() {
 
       {/* 简约封面卡片画布 */}
       <main className="flex-1 px-5 py-8">
-        <div className="mx-auto max-w-[920px] space-y-6">
-          {/* 2 列等高简约卡片 */}
-          <div className="grid gap-5 md:grid-cols-2">
+        <div className="mx-auto max-w-[1160px] space-y-6">
+          {/* 3 列等高简约卡片 */}
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {/* 卡片 1：赛事总平台原型设计（首位） */}
             <article className="mp-card mp-card-hover group flex flex-col overflow-hidden">
               <button
@@ -219,6 +223,83 @@ export function PlatformHomePage() {
                 </article>
               );
             })}
+
+            {/* 卡片 3：智能跳绳 · App 端独立原型 */}
+            <article className="mp-card mp-card-hover group flex flex-col overflow-hidden">
+              <button
+                type="button"
+                onClick={() => navigate("/smart-rope")}
+                className="relative aspect-[16/9] w-full overflow-hidden text-left focus-visible:outline-none"
+                aria-label="进入智能跳绳 App 端原型"
+              >
+                <img
+                  src={homeCoverSmartRope}
+                  alt="智能跳绳 App 端原型封面"
+                  className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                />
+              </button>
+
+              <div className="flex flex-1 flex-col p-4">
+                <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="truncate text-[16px] font-semibold tracking-tight">
+                      智能跳绳 · App 端原型
+                    </h2>
+                    <span
+                      className="inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10.5px] font-medium"
+                      style={{
+                        backgroundColor: "var(--mp-primary-soft)",
+                        borderColor: "var(--mp-primary-soft-border)",
+                        color: "var(--mp-primary)",
+                      }}
+                    >
+                      <Bluetooth className="h-3 w-3" />
+                      独立手机原型
+                    </span>
+                  </div>
+                  <p
+                    className="mt-1.5 truncate text-[12.5px]"
+                    style={{ color: "var(--mp-text-muted)" }}
+                    title="蓝牙设备检查 → 按可用设备自动分批 → 固定编号轮换录入 → 手工调整与进度追踪"
+                  >
+                    蓝牙设备检查 → 按可用设备自动分批 → 固定编号轮换录入 → 手工调整与进度追踪
+                  </p>
+                </div>
+
+                <div
+                  className="mt-4 space-y-2 border-t pt-3.5"
+                  style={{ borderColor: "var(--mp-border)" }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => navigate("/smart-rope")}
+                    className="mp-btn-primary inline-flex h-9 w-full items-center justify-center gap-1.5 text-[13px] font-medium"
+                  >
+                    <Smartphone className="h-3.5 w-3.5" />
+                    <span>进入 App 端原型</span>
+                  </button>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => navigate("/smart-rope")}
+                      className="mp-btn-secondary inline-flex h-8 items-center justify-center gap-1 text-[12px]"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      <span>开始体验</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate("/smart-rope?view=storyboard")}
+                      className="mp-btn-secondary inline-flex h-8 items-center justify-center gap-1 text-[12px]"
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                      <span>流程分镜</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </article>
           </div>
 
           {/* 极简规划中提示行 */}

@@ -28,7 +28,7 @@ import {
 } from "../activityData";
 import { DateTimePicker } from "../components/DateTimePicker";
 import { FitnessModal } from "../components/FitnessModal";
-import { getSportLibraryItemById } from "../sportLibraryStore";
+import { getSportLibraryItemById, useSportLibrary } from "../sportLibraryStore";
 import {
   TOURNAMENT_QUICK_TEMPLATES,
   computeTournamentStatus,
@@ -36,7 +36,10 @@ import {
   createTournamentFromTemplate,
   deleteFitnessTournament,
   duplicateFitnessTournament,
+  getDefaultEntryFormForSport,
+  getEffectiveSelectedSports,
   setActiveTournamentId,
+  setTournamentSelectedSports,
   toggleFitnessTournamentPublish,
   updateFitnessTournament,
   updateTournamentActivityBinding,
@@ -87,6 +90,7 @@ const ACT_STATUS_LABEL: Record<ActivityStatus, string> = {
 interface TournamentFormDraft {
   name: string;
   activityId: string; // "" 表示本校独立赛事
+  selectedSportIds: string[];
   regStartDate: string;
   regEndDate: string;
   matchStartDate: string;
@@ -108,9 +112,12 @@ function createEmptyDraft(defaultActivityId = ""): TournamentFormDraft {
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${time}`;
   };
   const act = defaultActivityId ? getFitnessActivityById(defaultActivityId) : undefined;
+  const autoSportIds =
+    act && act.selectedItemIds.length === 1 ? [act.selectedItemIds[0]] : [];
   return {
     name: "",
     activityId: defaultActivityId,
+    selectedSportIds: autoSportIds,
     regStartDate: fmt(now, "08:00"),
     regEndDate: fmt(d7, "18:00"),
     matchStartDate: act ? act.startDate : fmt(d10, "08:00"),
@@ -127,6 +134,7 @@ function fromTournament(t: FitnessTournament): TournamentFormDraft {
   return {
     name: t.name,
     activityId: t.ownershipMode === "activity_linked" ? t.activityId ?? "" : "",
+    selectedSportIds: getEffectiveSelectedSports(t).map((s) => s.sportItemId),
     regStartDate: t.regStartDate,
     regEndDate: t.regEndDate,
     matchStartDate: t.matchStartDate,
@@ -151,8 +159,11 @@ export function FitnessTournamentPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tournaments = useFitnessTournaments();
   const activities = useFitnessActivities();
+  const libraryItems = useSportLibrary();
 
   const [keyword, setKeyword] = React.useState("");
+  const [poolKw, setPoolKw] = React.useState("");
+  const [poolExtraOpen, setPoolExtraOpen] = React.useState(false);
   const [statusFilter, setStatusFilter] = React.useState<"all" | TournamentStatus>("all");
   const [collapsedGroupIds, setCollapsedGroupIds] = React.useState<string[]>([]);
 
@@ -235,6 +246,8 @@ export function FitnessTournamentPage() {
   const openCreate = (presetActivityId = "") => {
     setEditingId(null);
     setDraft(createEmptyDraft(presetActivityId));
+    setPoolKw("");
+    setPoolExtraOpen(false);
     setShowAdvanced(false);
     setModalOpen(true);
   };
@@ -242,6 +255,8 @@ export function FitnessTournamentPage() {
   const openEdit = (t: FitnessTournament) => {
     setEditingId(t.id);
     setDraft(fromTournament(t));
+    setPoolKw("");
+    setPoolExtraOpen(false);
     setShowAdvanced(false);
     setModalOpen(true);
   };
@@ -260,9 +275,37 @@ export function FitnessTournamentPage() {
 
   const handleSelectActivityInForm = (actId: string) => {
     const act = actId ? getFitnessActivityById(actId) : undefined;
+    setPoolExtraOpen(false);
+    setDraft((prev) => {
+      if (!act) {
+        return { ...prev, activityId: "" };
+      }
+      if (act.selectedItemIds.length === 1) {
+        return {
+          ...prev,
+          activityId: act.id,
+          selectedSportIds: [act.selectedItemIds[0]],
+        };
+      }
+      const actSet = new Set(act.selectedItemIds);
+      const kept =
+        act.projectScopeMode === "restricted"
+          ? prev.selectedSportIds.filter((id) => actSet.has(id))
+          : prev.selectedSportIds;
+      return {
+        ...prev,
+        activityId: act.id,
+        selectedSportIds: kept,
+      };
+    });
+  };
+
+  const toggleDraftSport = (sportId: string) => {
     setDraft((prev) => ({
       ...prev,
-      activityId: act ? act.id : "",
+      selectedSportIds: prev.selectedSportIds.includes(sportId)
+        ? prev.selectedSportIds.filter((id) => id !== sportId)
+        : [...prev.selectedSportIds, sportId],
     }));
   };
 
@@ -294,7 +337,12 @@ export function FitnessTournamentPage() {
         requireConsent: draft.requireConsent,
         published: draft.published,
       });
-      toast.success("已更新赛事信息");
+      const poolRes = setTournamentSelectedSports(editingId, draft.selectedSportIds);
+      if (poolRes.lockedKept.length > 0) {
+        toast.warning(`已保存赛事信息（${poolRes.lockedKept.join("、")} 下存在锁定设项，未移除）`);
+      } else {
+        toast.success("已更新赛事信息与参赛项目池");
+      }
       setModalOpen(false);
       return;
     }
@@ -315,6 +363,10 @@ export function FitnessTournamentPage() {
       requireInsurance: draft.requireInsurance,
       requireConsent: draft.requireConsent,
       inheritedComplianceFromActivity: Boolean(linkedAct),
+      selectedSports: draft.selectedSportIds.map((sportItemId) => ({
+        sportItemId,
+        entryForm: getDefaultEntryFormForSport(sportItemId),
+      })),
       projectConfigs: [],
       competitionUnits: [],
       creatorRole: linkedAct ? "district" : "school",
@@ -901,6 +953,159 @@ export function FitnessTournamentPage() {
               ))}
             </select>
           </div>
+
+          {/* 衔接活动项目库 / 平台项目池的轻量参赛项目选择器 */}
+          {(() => {
+            const linkedAct = draft.activityId
+              ? getFitnessActivityById(draft.activityId)
+              : undefined;
+            const tournamentEnabledLibs = libraryItems.filter(
+              (i) => i.enabled && i.applicableScenes.includes("tournament")
+            );
+            const actLibIds = new Set(linkedAct?.selectedItemIds ?? []);
+            const hasActPool = Boolean(linkedAct && actLibIds.size > 0);
+            const isStrict = linkedAct?.projectScopeMode === "restricted";
+
+            const primaryItems = hasActPool
+              ? tournamentEnabledLibs.filter((i) => actLibIds.has(i.id))
+              : tournamentEnabledLibs.filter(
+                  (i) =>
+                    !poolKw.trim() ||
+                    i.name.toLowerCase().includes(poolKw.trim().toLowerCase()) ||
+                    i.sportCategory.includes(poolKw.trim())
+                );
+            const extraPlatformItems = hasActPool && !isStrict
+              ? tournamentEnabledLibs.filter(
+                  (i) =>
+                    !actLibIds.has(i.id) &&
+                    (!poolKw.trim() ||
+                      i.name.toLowerCase().includes(poolKw.trim().toLowerCase()) ||
+                      i.sportCategory.includes(poolKw.trim()))
+                )
+              : [];
+
+            return (
+              <div
+                className="space-y-2.5 rounded-xl border p-3.5"
+                style={{
+                  backgroundColor: "var(--mp-card-subtle)",
+                  borderColor: "var(--mp-border)",
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 text-[12.5px] font-medium">
+                    <span>本次参赛项目池（已选 {draft.selectedSportIds.length} 项）</span>
+                    <span
+                      className="rounded px-1.5 py-0.5 text-[10.5px] font-normal"
+                      style={{
+                        backgroundColor: "var(--mp-primary-soft)",
+                        color: "var(--mp-primary)",
+                      }}
+                    >
+                      {hasActPool
+                        ? isStrict
+                          ? "来自活动项目库 · 严格子集"
+                          : "优先推荐活动项目库"
+                        : "来自平台标准项目库"}
+                    </span>
+                  </div>
+                  {(!hasActPool || poolExtraOpen) && (
+                    <input
+                      type="text"
+                      value={poolKw}
+                      onChange={(e) => setPoolKw(e.target.value)}
+                      placeholder="筛选项目..."
+                      className="w-36 rounded border px-2 py-1 text-[11.5px]"
+                      style={inputStyle}
+                    />
+                  )}
+                </div>
+
+                {hasActPool && actLibIds.size === 1 && (
+                  <div className="text-[11px]" style={{ color: "var(--mp-text-muted)" }}>
+                    该活动仅包含 1 个标准项目，已自动默认选中；保存后添加年级组别将自动挂载。
+                  </div>
+                )}
+
+                <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                  {primaryItems.map((item) => {
+                    const checked = draft.selectedSportIds.includes(item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => toggleDraftSport(item.id)}
+                        className="rounded-lg border px-2.5 py-1 text-[12px] transition-colors"
+                        style={
+                          checked
+                            ? {
+                                backgroundColor: "var(--mp-primary)",
+                                borderColor: "var(--mp-primary)",
+                                color: "#ffffff",
+                                fontWeight: 500,
+                              }
+                            : {
+                                backgroundColor: "var(--mp-card-bg)",
+                                borderColor: "var(--mp-border)",
+                                color: "var(--mp-text-secondary)",
+                              }
+                        }
+                      >
+                        {checked ? "✓ " : ""}
+                        {item.name}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {hasActPool && !isStrict && extraPlatformItems.length > 0 && (
+                  <div className="pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setPoolExtraOpen((v) => !v)}
+                      className="text-[11.5px] font-medium hover:underline"
+                      style={{ color: "var(--mp-primary)" }}
+                    >
+                      {poolExtraOpen
+                        ? "收起平台补充项目"
+                        : "+ 从平台项目库补充额外特色项目（选填）"}
+                    </button>
+                    {poolExtraOpen && (
+                      <div className="mt-2 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                        {extraPlatformItems.map((item) => {
+                          const checked = draft.selectedSportIds.includes(item.id);
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => toggleDraftSport(item.id)}
+                              className="rounded-lg border px-2.5 py-1 text-[11.5px]"
+                              style={
+                                checked
+                                  ? {
+                                      backgroundColor: "var(--mp-primary)",
+                                      borderColor: "var(--mp-primary)",
+                                      color: "#ffffff",
+                                    }
+                                  : {
+                                      backgroundColor: "var(--mp-card-bg)",
+                                      borderColor: "var(--mp-border)",
+                                      color: "var(--mp-text-muted)",
+                                    }
+                              }
+                            >
+                              {checked ? "✓ " : ""}
+                              {item.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>

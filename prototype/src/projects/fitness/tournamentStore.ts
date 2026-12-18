@@ -169,6 +169,20 @@ export interface TournamentCompetitionUnit {
   enrolledCount: number;
 }
 
+/** 报名通道模式：学校先定名单家长补签 / 家长自主选报+签署 / 双通道并行 */
+export type H5RegistrationMode = "SCHOOL_FIRST_PARENT_SIGN" | "PARENT_SELF_APPLY" | "BOTH";
+
+/** 全赛事报名与兼项限制配置 */
+export interface TournamentRegistrationConfig {
+  h5Mode: H5RegistrationMode;
+  /** 每位学生最多可兼报的个人项目数量（0 = 不限） */
+  maxIndividualEvents: number;
+  /** 集体/团体项目是否不计入个人兼项上限 */
+  excludeTeamFromLimit: boolean;
+  /** 家长自主报名提交后是否需要后台审核通过 */
+  requireParentApprovalOnSelfApply: boolean;
+}
+
 export interface FitnessTournament {
   id: string;
   name: string;
@@ -187,6 +201,7 @@ export interface FitnessTournament {
   requireInsurance: boolean;
   requireConsent: boolean;
   inheritedComplianceFromActivity: boolean;
+  registrationConfig?: TournamentRegistrationConfig;
   divisions?: TournamentDivision[];
   selectedSports?: TournamentSportColumn[];
   projectConfigs: TournamentProjectConfig[];
@@ -195,6 +210,32 @@ export interface FitnessTournament {
   creator: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export function getTournamentRegistrationConfig(
+  t?: FitnessTournament
+): TournamentRegistrationConfig {
+  return {
+    h5Mode: t?.registrationConfig?.h5Mode ?? "BOTH",
+    maxIndividualEvents: t?.registrationConfig?.maxIndividualEvents ?? 2,
+    excludeTeamFromLimit: t?.registrationConfig?.excludeTeamFromLimit ?? true,
+    requireParentApprovalOnSelfApply:
+      t?.registrationConfig?.requireParentApprovalOnSelfApply ?? true,
+  };
+}
+
+export function updateTournamentRegistrationConfig(
+  tournamentId: string,
+  patch: Partial<TournamentRegistrationConfig>
+): TournamentRegistrationConfig | undefined {
+  const src = getFitnessTournamentById(tournamentId);
+  if (!src) return undefined;
+  const next: TournamentRegistrationConfig = {
+    ...getTournamentRegistrationConfig(src),
+    ...patch,
+  };
+  updateFitnessTournament(tournamentId, { registrationConfig: next });
+  return next;
 }
 
 export const GRADE_PRESETS: Array<{ id: string; label: string; grades: string[] }> = [
@@ -291,6 +332,7 @@ export const STAGE_PRESETS_BY_KIND: Record<ScoringKind, string[]> = {
     "双败淘汰",
   ],
   METRIC: [
+    "全员普测排位 + 分档点将淘汰",
     "小组循环 + 淘汰决赛",
     "成绩排位 + 对阵淘汰",
     "单轮测试排位赛",
@@ -317,6 +359,25 @@ export interface TournamentTemplateDef {
 }
 
 export const TOURNAMENT_QUICK_TEMPLATES: TournamentTemplateDef[] = [
+  {
+    id: "tpl-fitness-census-pk",
+    name: "体测两阶段标准赛（普测+分档点将淘汰）",
+    badge: "体测推荐",
+    desc: "1个男女混合项目贯通：第1阶段全班普测排位并沉淀基线，第2阶段四强/八强按10人男女各半做分档点将淘汰赛",
+    defaultTournamentName: "2026 学年校内体测联赛（普测排位 + 分档点将淘汰）",
+    level: "校级",
+    hostOrg: "学校体育教研组",
+    grades: ["三年级", "四年级"],
+    genders: ["MIXED"],
+    sports: [
+      {
+        sportItemId: "rope-1min",
+        entryForm: "TEAM",
+        playMode: "HEAD_TO_HEAD_VS",
+        stagePreset: "全员普测排位 + 分档点将淘汰",
+      },
+    ],
+  },
   {
     id: "tpl-rope-pk",
     name: "1 分钟跳绳班级对抗赛",
@@ -626,6 +687,98 @@ export function getEffectiveSelectedSports(t: FitnessTournament): TournamentSpor
 }
 
 const INITIAL_TOURNAMENTS: FitnessTournament[] = [
+  {
+    id: "trn-fitness-league-2026",
+    name: "2026 春季校内体测联赛（普测排位 + 分档点将示范）",
+    ownershipMode: "standalone",
+    implicitContainerLabel: "本校独立赛事",
+    level: "校级",
+    deliveryMode: "线下",
+    hostOrg: "实验小学体育教研组",
+    regStartDate: "2026-03-05 08:00",
+    regEndDate: "2026-03-15 18:00",
+    matchStartDate: "2026-03-20 08:00",
+    matchEndDate: "2027-06-30 18:00",
+    published: true,
+    requireInsurance: true,
+    requireConsent: true,
+    inheritedComplianceFromActivity: false,
+    registrationConfig: {
+      h5Mode: "BOTH",
+      maxIndividualEvents: 2,
+      excludeTeamFromLimit: true,
+      requireParentApprovalOnSelfApply: true,
+    },
+    divisions: [
+      {
+        id: "div-fl-g3",
+        name: "三年级",
+        eligibility: { mode: "grade", grades: ["三年级"] },
+        subGroups: [{ id: "sg-fl-g3-mix", gender: "MIXED" }],
+      },
+      {
+        id: "div-fl-g4",
+        name: "四年级",
+        eligibility: { mode: "grade", grades: ["四年级"] },
+        subGroups: [{ id: "sg-fl-g4-mix", gender: "MIXED" }],
+      },
+    ],
+    selectedSports: [{ sportItemId: "rope-1min", entryForm: "TEAM" }],
+    projectConfigs: [
+      {
+        sportItemId: "rope-1min",
+        inheritedFromActivity: false,
+        rulePolicy: "custom",
+        override: {
+          playMode: "HEAD_TO_HEAD_VS",
+          scoreNote:
+            "大名单保底≥5男5女全班入池；第1阶段全员普测排位沉淀基线，第2阶段每场分档点将10人（5男5女）PK 均分",
+        },
+      },
+    ],
+    competitionUnits: [
+      {
+        id: "unit-fl-g3-rope",
+        divisionId: "div-fl-g3",
+        subGroupId: "sg-fl-g3-mix",
+        sportItemId: "rope-1min",
+        gradeLabel: "三年级",
+        gender: "MIXED",
+        groupName: "三年级 · 男女混合组",
+        entryForm: "TEAM",
+        eligibilitySummary: "限三年级",
+        ageLimit: { enabled: false },
+        playMode: "HEAD_TO_HEAD_VS",
+        stagePreset: "全员普测排位 + 分档点将淘汰",
+        mixedGenderRule: { mode: "MINIMUM", minMale: 5, minFemale: 5 },
+        ruleOverride: { durationSec: 60, aggregateMethod: "AVG" },
+        locked: false,
+        enrolledCount: 6,
+      },
+      {
+        id: "unit-fl-g4-rope",
+        divisionId: "div-fl-g4",
+        subGroupId: "sg-fl-g4-mix",
+        sportItemId: "rope-1min",
+        gradeLabel: "四年级",
+        gender: "MIXED",
+        groupName: "四年级 · 男女混合组",
+        entryForm: "TEAM",
+        eligibilitySummary: "限四年级",
+        ageLimit: { enabled: false },
+        playMode: "HEAD_TO_HEAD_VS",
+        stagePreset: "全员普测排位 + 分档点将淘汰",
+        mixedGenderRule: { mode: "MINIMUM", minMale: 5, minFemale: 5 },
+        ruleOverride: { durationSec: 60, aggregateMethod: "AVG" },
+        locked: false,
+        enrolledCount: 2,
+      },
+    ],
+    creatorRole: "school",
+    creator: "李主任",
+    createdAt: "2026-03-05 09:00",
+    updatedAt: "2026-03-10 15:30",
+  },
   {
     id: "trn-rope-2026-spring",
     name: "2026 春季校园 1 分钟跳绳班级对抗赛",
@@ -1345,9 +1498,9 @@ export function addDivisionsToTournament(
     eligibility: DivisionEligibility;
     genders: GenderGroup[];
   }>
-): { addedDivisions: number; addedSubGroups: number } {
+): { addedDivisions: number; addedSubGroups: number; autoAssignedUnits: number } {
   const target = getFitnessTournamentById(tournamentId);
-  if (!target) return { addedDivisions: 0, addedSubGroups: 0 };
+  if (!target) return { addedDivisions: 0, addedSubGroups: 0, autoAssignedUnits: 0 };
 
   const currentDivs = getEffectiveDivisions(target).map((d) => ({
     ...d,
@@ -1358,6 +1511,11 @@ export function addDivisionsToTournament(
 
   let addedDivisions = 0;
   let addedSubGroups = 0;
+  let autoAssignedUnits = 0;
+  const singleSport = currentSports.length === 1 ? currentSports[0] : undefined;
+  const singleSportLib = singleSport
+    ? getSportLibraryItemById(singleSport.sportItemId)
+    : undefined;
 
   newDivisions.forEach((nd, dIdx) => {
     const trimmedName = nd.name.trim();
@@ -1384,20 +1542,37 @@ export function addDivisionsToTournament(
       };
       div!.subGroups.push(sg);
 
-      // 如果赛事当前已有 1 个默认项目且是新增，不自动乱勾全部项目，留给用户在矩阵勾选；
-      // 仅保证数据结构完整
-      void currentSports;
+      // 单项目赛事：添加公共组别时自动把这唯一项目挂上去，省去二次勾矩阵
+      if (
+        singleSport &&
+        isGenderCompatibleWithSport(g, singleSport.sportItemId) &&
+        !findUnitForMatrixCell(nextUnits, div!, sg, singleSport.sportItemId)
+      ) {
+        const effectiveEntry: EntryFormMode =
+          g === "MIXED" && singleSportLib?.participantUnit !== "PAIR"
+            ? "TEAM"
+            : singleSport.entryForm;
+        autoAssignedUnits += 1;
+        nextUnits.push(
+          buildUnitForCell(
+            div!,
+            sg,
+            { ...singleSport, entryForm: effectiveEntry },
+            `auto-${autoAssignedUnits}`
+          )
+        );
+      }
     });
   });
 
-  if (addedDivisions > 0 || addedSubGroups > 0) {
+  if (addedDivisions > 0 || addedSubGroups > 0 || autoAssignedUnits > 0) {
     updateFitnessTournament(tournamentId, {
       divisions: currentDivs,
       selectedSports: currentSports,
       competitionUnits: nextUnits,
     });
   }
-  return { addedDivisions, addedSubGroups };
+  return { addedDivisions, addedSubGroups, autoAssignedUnits };
 }
 
 export function removeDivisionFromTournament(
@@ -1459,6 +1634,79 @@ export function removeSubGroupFromTournament(
   return true;
 }
 
+export function setTournamentSelectedSports(
+  tournamentId: string,
+  sportIds: string[]
+): { addedSports: number; removedSports: number; lockedKept: string[] } {
+  const target = getFitnessTournamentById(tournamentId);
+  if (!target) return { addedSports: 0, removedSports: 0, lockedKept: [] };
+
+  const currentSports = getEffectiveSelectedSports(target);
+  const currentDivs = getEffectiveDivisions(target);
+  const desiredSet = new Set(sportIds);
+  const lockedKept: string[] = [];
+
+  // 保护已有锁定单元的项目不被直接移除
+  currentSports.forEach((col) => {
+    if (!desiredSet.has(col.sportItemId)) {
+      const hasLocked = target.competitionUnits.some(
+        (u) => u.sportItemId === col.sportItemId && u.locked
+      );
+      if (hasLocked) {
+        desiredSet.add(col.sportItemId);
+        lockedKept.push(getSportLibraryItemById(col.sportItemId)?.name ?? col.sportItemId);
+      }
+    }
+  });
+
+  const nextSports: TournamentSportColumn[] = Array.from(desiredSet).map((sid) => {
+    const existing = currentSports.find((c) => c.sportItemId === sid);
+    return (
+      existing ?? {
+        sportItemId: sid,
+        entryForm: getDefaultEntryFormForSport(sid),
+      }
+    );
+  });
+
+  let nextUnits = target.competitionUnits.filter((u) => desiredSet.has(u.sportItemId));
+
+  // 若由无项目 -> 变为单项目，且已有公共组别，自动全挂
+  if (nextSports.length === 1 && currentSports.length === 0 && currentDivs.length > 0) {
+    const onlyCol = nextSports[0];
+    const lib = getSportLibraryItemById(onlyCol.sportItemId);
+    let idx = 0;
+    currentDivs.forEach((div) => {
+      div.subGroups.forEach((sg) => {
+        if (!isGenderCompatibleWithSport(sg.gender, onlyCol.sportItemId)) return;
+        if (findUnitForMatrixCell(nextUnits, div, sg, onlyCol.sportItemId)) return;
+        idx += 1;
+        const effectiveEntry: EntryFormMode =
+          sg.gender === "MIXED" && lib?.participantUnit !== "PAIR" ? "TEAM" : onlyCol.entryForm;
+        nextUnits = [
+          ...nextUnits,
+          buildUnitForCell(div, sg, { ...onlyCol, entryForm: effectiveEntry }, `pool-${idx}`),
+        ];
+      });
+    });
+  }
+
+  const addedSports = nextSports.filter(
+    (s) => !currentSports.some((c) => c.sportItemId === s.sportItemId)
+  ).length;
+  const removedSports = currentSports.filter(
+    (c) => !nextSports.some((s) => s.sportItemId === c.sportItemId)
+  ).length;
+
+  updateFitnessTournament(tournamentId, {
+    divisions: currentDivs,
+    selectedSports: nextSports,
+    competitionUnits: nextUnits,
+  });
+
+  return { addedSports, removedSports, lockedKept };
+}
+
 export function addSportsToTournament(
   tournamentId: string,
   sportIds: string[]
@@ -1476,10 +1724,29 @@ export function addSportsToTournament(
       entryForm: getDefaultEntryFormForSport(sid),
     });
   });
+  let nextUnits = [...target.competitionUnits];
+  if (added > 0 && currentSports.length === 1 && currentDivs.length > 0) {
+    const onlyCol = currentSports[0];
+    const lib = getSportLibraryItemById(onlyCol.sportItemId);
+    let idx = 0;
+    currentDivs.forEach((div) => {
+      div.subGroups.forEach((sg) => {
+        if (!isGenderCompatibleWithSport(sg.gender, onlyCol.sportItemId)) return;
+        if (findUnitForMatrixCell(nextUnits, div, sg, onlyCol.sportItemId)) return;
+        idx += 1;
+        const effectiveEntry: EntryFormMode =
+          sg.gender === "MIXED" && lib?.participantUnit !== "PAIR" ? "TEAM" : onlyCol.entryForm;
+        nextUnits.push(
+          buildUnitForCell(div, sg, { ...onlyCol, entryForm: effectiveEntry }, `add-${idx}`)
+        );
+      });
+    });
+  }
   if (added > 0) {
     updateFitnessTournament(tournamentId, {
       divisions: currentDivs,
       selectedSports: currentSports,
+      competitionUnits: nextUnits,
     });
   }
   return added;
@@ -1831,6 +2098,153 @@ export function removeTournamentUnit(tournamentId: string, unitId: string): bool
     competitionUnits: target.competitionUnits.filter((u) => u.id !== unitId),
   });
   return true;
+}
+
+/** 左右分栏批量挂载（选项目 -> 批量设置其挂载的性别小组集合） */
+export function batchSetSportSubGroups(
+  tournamentId: string,
+  sportItemId: string,
+  desiredSubGroupIds: Set<string>
+): { added: number; removed: number; lockedKept: number } {
+  const target = getFitnessTournamentById(tournamentId);
+  if (!target) return { added: 0, removed: 0, lockedKept: 0 };
+  const divs = getEffectiveDivisions(target);
+  const sports = getEffectiveSelectedSports(target);
+  const col = sports.find((s) => s.sportItemId === sportItemId);
+  if (!col) return { added: 0, removed: 0, lockedKept: 0 };
+
+  const lib = getSportLibraryItemById(sportItemId);
+  let nextUnits = [...target.competitionUnits];
+  let added = 0;
+  let removed = 0;
+  let lockedKept = 0;
+
+  divs.forEach((div) => {
+    div.subGroups.forEach((sg) => {
+      const existing = findUnitForMatrixCell(nextUnits, div, sg, sportItemId);
+      const want = desiredSubGroupIds.has(sg.id);
+
+      if (want) {
+        if (!existing && isGenderCompatibleWithSport(sg.gender, sportItemId)) {
+          added += 1;
+          const effectiveEntry: EntryFormMode =
+            sg.gender === "MIXED" && lib?.participantUnit !== "PAIR" ? "TEAM" : col.entryForm;
+          nextUnits.push(
+            buildUnitForCell(div, sg, { ...col, entryForm: effectiveEntry }, `bs-${added}`)
+          );
+        }
+      } else if (existing) {
+        if (existing.locked) {
+          lockedKept += 1;
+        } else {
+          removed += 1;
+          nextUnits = nextUnits.filter((u) => u.id !== existing.id);
+        }
+      }
+    });
+  });
+
+  if (added > 0 || removed > 0) {
+    updateFitnessTournament(tournamentId, {
+      divisions: divs,
+      selectedSports: sports,
+      competitionUnits: nextUnits,
+    });
+  }
+  return { added, removed, lockedKept };
+}
+
+/** 左右分栏批量挂载（选组别小组 -> 批量设置其挂载的项目集合） */
+export function batchSetSubGroupSports(
+  tournamentId: string,
+  divisionId: string,
+  subGroupId: string,
+  desiredSportIds: Set<string>
+): { added: number; removed: number; lockedKept: number } {
+  const target = getFitnessTournamentById(tournamentId);
+  if (!target) return { added: 0, removed: 0, lockedKept: 0 };
+  const divs = getEffectiveDivisions(target);
+  const sports = getEffectiveSelectedSports(target);
+  const div = divs.find((d) => d.id === divisionId);
+  const sg = div?.subGroups.find((s) => s.id === subGroupId);
+  if (!div || !sg) return { added: 0, removed: 0, lockedKept: 0 };
+
+  let nextUnits = [...target.competitionUnits];
+  let added = 0;
+  let removed = 0;
+  let lockedKept = 0;
+
+  sports.forEach((col) => {
+    const existing = findUnitForMatrixCell(nextUnits, div, sg, col.sportItemId);
+    const want = desiredSportIds.has(col.sportItemId);
+
+    if (want) {
+      if (!existing && isGenderCompatibleWithSport(sg.gender, col.sportItemId)) {
+        const lib = getSportLibraryItemById(col.sportItemId);
+        added += 1;
+        const effectiveEntry: EntryFormMode =
+          sg.gender === "MIXED" && lib?.participantUnit !== "PAIR" ? "TEAM" : col.entryForm;
+        nextUnits.push(
+          buildUnitForCell(div, sg, { ...col, entryForm: effectiveEntry }, `bg-${added}`)
+        );
+      }
+    } else if (existing) {
+      if (existing.locked) {
+        lockedKept += 1;
+      } else {
+        removed += 1;
+        nextUnits = nextUnits.filter((u) => u.id !== existing.id);
+      }
+    }
+  });
+
+  if (added > 0 || removed > 0) {
+    updateFitnessTournament(tournamentId, {
+      divisions: divs,
+      selectedSports: sports,
+      competitionUnits: nextUnits,
+    });
+  }
+  return { added, removed, lockedKept };
+}
+
+/** 将某组别单元的规则微调（及同为MIXED时的混合配比）一键同步到同项目下的其他未锁定组别 */
+export function syncSportRuleAcrossTournament(
+  tournamentId: string,
+  sourceUnitId: string
+): number {
+  const target = getFitnessTournamentById(tournamentId);
+  if (!target) return 0;
+  const source = target.competitionUnits.find((u) => u.id === sourceUnitId);
+  if (!source) return 0;
+
+  let synced = 0;
+  const nextUnits = target.competitionUnits.map((u) => {
+    if (u.id === source.id || u.sportItemId !== source.sportItemId || u.locked) return u;
+    synced += 1;
+    const sameMixed = u.gender === "MIXED" && source.gender === "MIXED";
+    const cloneOverride = source.ruleOverride
+      ? (JSON.parse(JSON.stringify(source.ruleOverride)) as TournamentUnitRuleOverride)
+      : undefined;
+    const cloneMixed =
+      sameMixed && source.mixedGenderRule
+        ? (JSON.parse(JSON.stringify(source.mixedGenderRule)) as MixedGenderRule)
+        : u.mixedGenderRule;
+    const keepTeamInMixed =
+      u.gender === "MIXED" && getSportLibraryItemById(u.sportItemId)?.participantUnit !== "PAIR";
+    return {
+      ...u,
+      entryForm: keepTeamInMixed ? "TEAM" : source.entryForm,
+      playMode: keepTeamInMixed && source.playMode === "INDIVIDUAL_RANKING" ? "TEAM_AGG_RANKING" : source.playMode,
+      ruleOverride: cloneOverride,
+      ...(sameMixed ? { mixedGenderRule: cloneMixed } : {}),
+    };
+  });
+
+  if (synced > 0) {
+    updateFitnessTournament(tournamentId, { competitionUnits: nextUnits });
+  }
+  return synced;
 }
 
 export function syncSportToAllGroups(

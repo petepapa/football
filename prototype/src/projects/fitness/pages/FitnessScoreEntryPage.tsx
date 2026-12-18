@@ -59,7 +59,10 @@ export function FitnessScoreEntryPage() {
   const unitMatches = React.useMemo(
     () =>
       workflow.matches.filter(
-        (m) => m.unitId === selectedUnitId && m.homeTeamId && m.awayTeamId
+        (m) =>
+          m.unitId === selectedUnitId &&
+          ((m.matchKind === "RANKING_TEST" && Boolean(m.homeTeamId)) ||
+            Boolean(m.homeTeamId && m.awayTeamId))
       ),
     [workflow.matches, selectedUnitId]
   );
@@ -125,6 +128,7 @@ export function FitnessScoreEntryPage() {
             style={{
               backgroundColor: "var(--mp-card-bg)",
               borderColor: "var(--mp-border-strong)",
+              color: "var(--mp-text)",
             }}
           >
             {tournament.competitionUnits.map((u) => {
@@ -195,6 +199,7 @@ export function FitnessScoreEntryPage() {
             <div className="space-y-2">
               {visibleMatches.map((m) => {
                 const active = currentMatch?.id === m.id;
+                const isRanking = m.matchKind === "RANKING_TEST";
                 const h = m.homeTeamId ? teamMap.get(m.homeTeamId)?.shortName ?? "主队" : "待定";
                 const a = m.awayTeamId ? teamMap.get(m.awayTeamId)?.shortName ?? "客队" : "待定";
                 const v = m.venueId ? venueMap.get(m.venueId)?.name : "待定场地";
@@ -220,7 +225,9 @@ export function FitnessScoreEntryPage() {
                     }
                   >
                     <div className="flex items-center justify-between text-[11px]" style={{ color: "var(--mp-text-muted)" }}>
-                      <span>#{m.matchNo} · {m.roundLabel}</span>
+                      <span>
+                        #{m.matchNo} · {isRanking ? "普测排位" : m.roundLabel}
+                      </span>
                       <span
                         style={{
                           color:
@@ -231,10 +238,16 @@ export function FitnessScoreEntryPage() {
                       </span>
                     </div>
                     <div className="mt-1 flex items-center justify-between text-[13.5px] font-semibold">
-                      <span>{h} vs {a}</span>
+                      <span>
+                        {isRanking
+                          ? `${teamMap.get(m.homeTeamId ?? "")?.name ?? h}（全员 ${m.homeScores.length} 人）`
+                          : `${h} vs ${a}`}
+                      </span>
                       {m.status === "finished" && (
                         <span className="font-mono text-[12px]">
-                          {m.homeFinalScore} : {m.awayFinalScore}
+                          {isRanking
+                            ? `均分 ${m.homeFinalScore}`
+                            : `${m.homeFinalScore} : ${m.awayFinalScore}`}
                         </span>
                       )}
                     </div>
@@ -250,15 +263,166 @@ export function FitnessScoreEntryPage() {
 
         {/* 右侧执裁录分工作台 */}
         <section className="mp-card space-y-5 p-5">
-          {!currentMatch || !homeTeam || !awayTeam ? (
+          {!currentMatch ||
+          !homeTeam ||
+          (currentMatch.matchKind !== "RANKING_TEST" && !awayTeam) ? (
             <div
               className="flex min-h-[300px] items-center justify-center rounded-xl border border-dashed text-[13px]"
               style={{ borderColor: "var(--mp-border)", color: "var(--mp-text-muted)" }}
             >
-              请在左侧选择一场已确定对阵双方的比赛进行录入
+              请在左侧选择一场测试或对阵记录进行成绩录入
             </div>
+          ) : currentMatch.matchKind === "RANKING_TEST" ? (
+            <>
+              {/* 普测排位模式（非对阵，全班全员录入并沉淀基线） */}
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 border-b pb-3.5"
+                style={{ borderColor: "var(--mp-border)" }}
+              >
+                <div>
+                  <div className="flex items-center gap-2 text-[12px]" style={{ color: "var(--mp-text-muted)" }}>
+                    <span
+                      className="rounded px-1.5 py-0.5 text-[10.5px] font-semibold"
+                      style={{
+                        backgroundColor: "var(--mp-warning-soft)",
+                        color: "var(--mp-warning)",
+                      }}
+                    >
+                      全员普测排位 · 非对阵
+                    </span>
+                    <span>
+                      场次 #{currentMatch.matchNo} ·{" "}
+                      {currentMatch.venueId ? venueMap.get(currentMatch.venueId)?.name : "未分配场地"}
+                    </span>
+                  </div>
+                  <h2 className="mt-0.5 text-[16px] font-semibold">
+                    {homeTeam.name} · 全班普测成绩录入（共 {currentMatch.homeScores.length} 人）
+                  </h2>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      simulateSmartRopeImport(currentMatch.id, aggMethod);
+                      toast.success("已模拟智能跳绳回传全班实测成绩，请确认写入基线");
+                    }}
+                    className="mp-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px]"
+                  >
+                    <Radio className="h-3.5 w-3.5" style={{ color: "var(--mp-primary)" }} />
+                    <span>智能跳绳全班同步</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearMatchScores(currentMatch.id);
+                      toast.info("已清空本班普测录入数据");
+                    }}
+                    className="mp-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>清空重录</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      finishMatch(currentMatch.id, aggMethod);
+                      toast.success("已确认本班普测成绩并写入个人基线（可直接用于第 2 阶段分档点将）");
+                    }}
+                    className="mp-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12.5px] font-medium"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>
+                      {currentMatch.status === "finished"
+                        ? "更新成绩并同步基线"
+                        : "确认普测并写入基线"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="mp-subtle-panel flex flex-wrap items-center justify-between gap-4 p-4">
+                <div>
+                  <div className="text-[12px]" style={{ color: "var(--mp-text-muted)" }}>
+                    本阶段无对手 PK，直接按全班实测{aggMethod === "AVG" ? "平均分" : "累计总分"}参与班级排位，并同步更新每名学生的基线档案。
+                  </div>
+                  <div className="mt-1 text-[12.5px]">
+                    已录入{" "}
+                    <strong>
+                      {currentMatch.homeScores.filter((s) => typeof s.score === "number").length}
+                    </strong>{" "}
+                    / {currentMatch.homeScores.length} 人
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[11.5px]" style={{ color: "var(--mp-text-muted)" }}>
+                    实时班级{aggMethod === "AVG" ? "平均分" : "总分"}
+                  </div>
+                  <div className="font-mono text-[28px] font-bold" style={{ color: "var(--mp-primary)" }}>
+                    {homeLiveScore}
+                    <span className="ml-1 text-[12px] font-normal">{unitLabel}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {currentMatch.homeScores.map((p) => (
+                  <div
+                    key={p.studentId}
+                    className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2"
+                    style={{
+                      backgroundColor: "var(--mp-card-subtle)",
+                      borderColor: "var(--mp-border)",
+                    }}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-[13px] font-medium">{p.studentName}</span>
+                      <span
+                        className="rounded px-1.5 py-0.5 text-[10.5px]"
+                        style={{
+                          backgroundColor:
+                            p.gender === "M" ? "var(--mp-primary-soft)" : "var(--mp-warning-soft)",
+                          color: p.gender === "M" ? "var(--mp-primary)" : "var(--mp-warning)",
+                        }}
+                      >
+                        {p.gender === "M" ? "男" : "女"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={0}
+                        max={400}
+                        value={p.score ?? ""}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          updateMatchPlayerScore(
+                            currentMatch.id,
+                            "home",
+                            p.studentId,
+                            raw === "" ? null : Number(raw),
+                            aggMethod
+                          );
+                        }}
+                        placeholder="未录"
+                        className="w-20 rounded-md border px-2 py-1 text-right font-mono text-[13px]"
+                        style={{
+                          backgroundColor: "var(--mp-card-bg)",
+                          borderColor: "var(--mp-border)",
+                          color: "var(--mp-text)",
+                        }}
+                      />
+                      <span className="text-[12px]" style={{ color: "var(--mp-text-muted)" }}>
+                        {unitLabel}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
           ) : (
             <>
+              {/* 两方对阵模式（分档点将 PK / 淘汰赛） */}
               {/* 顶部操作条 */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3.5" style={{ borderColor: "var(--mp-border)" }}>
                 <div>
@@ -268,7 +432,7 @@ export function FitnessScoreEntryPage() {
                     {currentMatch.slotId ? `(${slotMap.get(currentMatch.slotId)?.startTime})` : ""}
                   </div>
                   <h2 className="mt-0.5 text-[16px] font-semibold">
-                    {homeTeam.name} vs {awayTeam.name}
+                    {homeTeam.name} vs {awayTeam?.name}
                   </h2>
                 </div>
 
@@ -316,11 +480,11 @@ export function FitnessScoreEntryPage() {
                           onClick={() => {
                             setMatchForfeit(currentMatch.id, "away", aggMethod);
                             setActionMenuOpen(false);
-                            toast.info(`已标记「${awayTeam.name}」弃权，点完赛生效`);
+                            toast.info(`已标记「${awayTeam?.name}」弃权，点完赛生效`);
                           }}
                           className="mp-nav-leaf w-full px-2.5 py-1.5 text-left"
                         >
-                          {awayTeam.shortName} 弃权
+                          {awayTeam?.shortName} 弃权
                         </button>
                         {currentMatch.forfeitSide && (
                           <button
@@ -376,7 +540,7 @@ export function FitnessScoreEntryPage() {
                     color: "var(--mp-warning)",
                   }}
                 >
-                  {currentMatch.forfeitSide === "home" ? homeTeam.name : awayTeam.name} 弃权，保留已录入记录，按规则直接判定对手获胜
+                  {currentMatch.forfeitSide === "home" ? homeTeam.name : awayTeam?.name} 弃权，保留已录入记录，按规则直接判定对手获胜
                 </div>
               )}
 
@@ -412,7 +576,7 @@ export function FitnessScoreEntryPage() {
 
                 <div className="min-w-[140px]">
                   <div className="flex items-center justify-center gap-1.5 text-[14px] font-semibold">
-                    <span>{awayTeam.name}</span>
+                    <span>{awayTeam?.name ?? ""}</span>
                     {currentMatch.forfeitSide === "away" && (
                       <span
                         className="rounded px-1.5 py-0.5 text-[10.5px]"
@@ -437,7 +601,7 @@ export function FitnessScoreEntryPage() {
                 {(
                   [
                     { side: "home" as const, team: homeTeam, scores: currentMatch.homeScores, live: homeLiveScore },
-                    { side: "away" as const, team: awayTeam, scores: currentMatch.awayScores, live: awayLiveScore },
+                    { side: "away" as const, team: awayTeam!, scores: currentMatch.awayScores, live: awayLiveScore },
                   ] as const
                 ).map((panel) => (
                   <div
@@ -493,11 +657,12 @@ export function FitnessScoreEntryPage() {
                                 );
                               }}
                               placeholder="未录"
-                              className="w-20 rounded-md border px-2 py-1 text-right font-mono text-[13px]"
-                              style={{
-                                backgroundColor: "var(--mp-card-bg)",
-                                borderColor: "var(--mp-border)",
-                              }}
+                                className="w-20 rounded-md border px-2 py-1 text-right font-mono text-[13px]"
+                                style={{
+                                  backgroundColor: "var(--mp-card-bg)",
+                                  borderColor: "var(--mp-border)",
+                                  color: "var(--mp-text)",
+                                }}
                             />
                             <span className="text-[12px]" style={{ color: "var(--mp-text-muted)" }}>
                               {unitLabel}

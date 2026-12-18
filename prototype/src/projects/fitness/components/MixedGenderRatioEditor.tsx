@@ -189,46 +189,51 @@ export function MixedGenderRatioEditor({
       )}
 
       {value.mode === "MINIMUM" && (
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            <span style={{ color: "var(--mp-text-secondary)" }}>男至少</span>
-            <input
-              type="number"
-              min={0}
-              max={50}
-              value={value.minMale ?? 0}
-              onChange={(e) =>
-                onChange({
-                  ...value,
-                  minMale: Math.max(0, Number(e.target.value) || 0),
-                })
-              }
-              className="w-16 rounded border px-2 py-1 text-center font-mono text-[12px]"
-              style={fieldStyle}
-            />
-            <span style={{ color: "var(--mp-text-muted)" }}>人</span>
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1.5">
+              <span style={{ color: "var(--mp-text-secondary)" }}>男至少</span>
+              <input
+                type="number"
+                min={0}
+                max={50}
+                value={value.minMale ?? 0}
+                onChange={(e) =>
+                  onChange({
+                    ...value,
+                    minMale: Math.max(0, Number(e.target.value) || 0),
+                  })
+                }
+                className="w-16 rounded border px-2 py-1 text-center font-mono text-[12px]"
+                style={fieldStyle}
+              />
+              <span style={{ color: "var(--mp-text-muted)" }}>人</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span style={{ color: "var(--mp-text-secondary)" }}>女至少</span>
+              <input
+                type="number"
+                min={0}
+                max={50}
+                value={value.minFemale ?? 0}
+                onChange={(e) =>
+                  onChange({
+                    ...value,
+                    minFemale: Math.max(0, Number(e.target.value) || 0),
+                  })
+                }
+                className="w-16 rounded border px-2 py-1 text-center font-mono text-[12px]"
+                style={fieldStyle}
+              />
+              <span style={{ color: "var(--mp-text-muted)" }}>人</span>
+            </div>
+            <span className="text-[11px]" style={{ color: "var(--mp-text-muted)" }}>
+              0 表示不限该性别下限
+            </span>
           </div>
-          <div className="flex items-center gap-1.5">
-            <span style={{ color: "var(--mp-text-secondary)" }}>女至少</span>
-            <input
-              type="number"
-              min={0}
-              max={50}
-              value={value.minFemale ?? 0}
-              onChange={(e) =>
-                onChange({
-                  ...value,
-                  minFemale: Math.max(0, Number(e.target.value) || 0),
-                })
-              }
-              className="w-16 rounded border px-2 py-1 text-center font-mono text-[12px]"
-              style={fieldStyle}
-            />
-            <span style={{ color: "var(--mp-text-muted)" }}>人</span>
-          </div>
-          <span className="text-[11px]" style={{ color: "var(--mp-text-muted)" }}>
-            0 表示不限该性别下限
-          </span>
+          <p className="text-[11px]" style={{ color: "var(--mp-text-muted)" }}>
+            说明：「保底人数」约束的是大名单入池门槛（自然班可全员入池做第1阶段普测），第2阶段分档点将每场再独立抽取男女各半（如 5 男 5 女）。
+          </p>
         </div>
       )}
 

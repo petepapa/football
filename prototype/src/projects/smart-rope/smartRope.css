@@ -1,0 +1,106 @@
+/* 智能跳绳 App 端独立手机原型视觉作用域（支持浅色 / 暗黑双主题） */
+
+.rope-phone {
+  --sr-canvas: #f4f6fa;
+  --sr-surface: #ffffff;
+  --sr-surface-2: #f1f4f9;
+  --sr-border: #e5e9f2;
+  --sr-border-subtle: #eef1f7;
+
+  --sr-fg: #111827;
+  --sr-fg-secondary: #374151;
+  --sr-fg-muted: #6b7280;
+  --sr-fg-faint: #9ca3af;
+
+  --sr-primary: #2563eb;
+  --sr-primary-hover: #1d4ed8;
+  --sr-primary-soft: #eff6ff;
+  --sr-primary-border: #bfdbfe;
+  --sr-primary-text: #1d4ed8;
+
+  --sr-success: #059669;
+  --sr-success-soft: #ecfdf5;
+  --sr-success-border: #a7f3d0;
+  --sr-success-text: #047857;
+
+  --sr-amber-soft: #fffbeb;
+  --sr-amber-border: #fde68a;
+  --sr-amber-text: #b45309;
+
+  --sr-rose: #e11d48;
+  --sr-rose-soft: #fff1f2;
+  --sr-rose-border: #fecdd3;
+  --sr-rose-text: #be123c;
+}
+
+/* 覆盖 PhoneViewport 壳内颜色变量，使顶栏/底栏/抽屉与中性浅灰完全统一 */
+.phone-screen.rope-phone-screen {
+  --m-canvas: #f4f6fa;
+  --m-surface: #ffffff;
+  --m-elevated: #ffffff;
+  --m-subtle: #f1f4f9;
+  --m-border: #e5e9f2;
+  --m-border-subtle: #eef1f7;
+  --m-fg: #111827;
+  --m-fg-muted: #6b7280;
+  --m-fg-faint: #9ca3af;
+}
+
+/* 暗黑模式：中性深石板灰 + 蓝色高对比强调 */
+.phone-screen[data-phone-theme="dark"] .rope-phone {
+  --sr-canvas: #0c111d;
+  --sr-surface: #141b2d;
+  --sr-surface-2: #1b2439;
+  --sr-border: #26324d;
+  --sr-border-subtle: #1e2940;
+
+  --sr-fg: #f1f5f9;
+  --sr-fg-secondary: #cbd5e1;
+  --sr-fg-muted: #94a3b8;
+  --sr-fg-faint: #64748b;
+
+  --sr-primary: #3b82f6;
+  --sr-primary-hover: #60a5fa;
+  --sr-primary-soft: rgba(59, 130, 246, 0.16);
+  --sr-primary-border: rgba(96, 165, 250, 0.34);
+  --sr-primary-text: #93c5fd;
+
+  --sr-success: #10b981;
+  --sr-success-soft: rgba(16, 185, 129, 0.15);
+  --sr-success-border: rgba(52, 211, 153, 0.32);
+  --sr-success-text: #6ee7b7;
+
+  --sr-amber-soft: rgba(245, 158, 11, 0.15);
+  --sr-amber-border: rgba(251, 191, 36, 0.32);
+  --sr-amber-text: #fcd34d;
+
+  --sr-rose: #f43f5e;
+  --sr-rose-soft: rgba(244, 63, 94, 0.16);
+  --sr-rose-border: rgba(251, 113, 133, 0.32);
+  --sr-rose-text: #fda4af;
+}
+
+.phone-screen.rope-phone-screen[data-phone-theme="dark"],
+.phone-screen[data-phone-theme="dark"]:has(.rope-phone) {
+  --m-canvas: #0c111d;
+  --m-surface: #141b2d;
+  --m-elevated: #141b2d;
+  --m-subtle: #1b2439;
+  --m-border: #26324d;
+  --m-border-subtle: #1e2940;
+  --m-fg: #f1f5f9;
+  --m-fg-muted: #94a3b8;
+  --m-fg-faint: #64748b;
+}
+
+.rope-phone-surface {
+  background-color: var(--sr-surface);
+  border-color: var(--sr-border);
+  color: var(--sr-fg);
+}
+
+.rope-phone-subtle {
+  background-color: var(--sr-surface-2);
+  border-color: var(--sr-border);
+  color: var(--sr-fg);
+}

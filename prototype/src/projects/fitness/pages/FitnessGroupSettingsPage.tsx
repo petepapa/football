@@ -7,6 +7,9 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Copy,
+  Layers,
+  ListChecks,
   Lock,
   Plus,
   RotateCcw,
@@ -27,6 +30,7 @@ import { TournamentContextBar } from "../components/TournamentContextBar";
 import {
   GENDER_LABEL,
   PARTICIPANT_UNIT_LABEL,
+  SCORING_KIND_LABEL,
   formatRuleSummary,
   getSportLibraryItemById,
   getTeamFieldConfig,
@@ -43,20 +47,28 @@ import {
   U_AGE_PRESETS,
   addDivisionsToTournament,
   assignSportsToTargets,
+  batchSetSportSubGroups,
+  batchSetSubGroupSports,
   canToggleSportEntryForm,
   computeBirthDateForU,
   createDefaultMixedGenderRule,
+  findUnitForMatrixCell,
   formatDivisionEligibility,
   formatMixedGenderRuleSummary,
   getDefaultEntryFormForSport,
   getEffectiveDivisions,
+  getEffectiveSelectedSports,
   getFitnessTournamentById,
   hasCustomRuleOverride,
   isGenderCompatibleWithSport,
   removeDivisionFromTournament,
+  removeSportFromTournament,
   removeSubGroupFromTournament,
   removeTournamentUnit,
   resolveEffectiveSportRules,
+  setTournamentSelectedSports,
+  syncSportRuleAcrossTournament,
+  toggleMatrixCell,
   toggleTournamentUnitLock,
   updateTournamentUnit,
   useActiveTournamentId,
@@ -132,6 +144,23 @@ export function FitnessGroupSettingsPage() {
     hasActivityRefs && linkedActivity?.projectScopeMode === "restricted";
 
   const [collapsedDivIds, setCollapsedDivIds] = React.useState<string[]>([]);
+  const [collapsedSportIds, setCollapsedSportIds] = React.useState<string[]>([]);
+  const [viewMode, setViewMode] = React.useState<"by-sport" | "by-division">("by-sport");
+
+  // 弹窗 4：管理赛事参赛项目池
+  const [poolModalOpen, setPoolModalOpen] = React.useState(false);
+  const [poolDraftIds, setPoolDraftIds] = React.useState<string[]>([]);
+  const [poolKw, setPoolKw] = React.useState("");
+  const [poolCategory, setPoolCategory] = React.useState("全部");
+
+  // 弹窗 5：左右分栏主从批量挂载（替代宽表格矩阵）
+  const [splitMapperOpen, setSplitMapperOpen] = React.useState(false);
+  const [splitDirection, setSplitDirection] = React.useState<"by-sport" | "by-division">(
+    "by-sport"
+  );
+  const [splitActiveSportId, setSplitActiveSportId] = React.useState("");
+  const [splitActiveSubKey, setSplitActiveSubKey] = React.useState("");
+  const [splitKw, setSplitKw] = React.useState("");
 
   // 弹窗 1：添加组别（按年级 / 按 U 组 / 自定义公开组 + 性别多选）
   const [groupModalOpen, setGroupModalOpen] = React.useState(false);
@@ -212,18 +241,55 @@ export function FitnessGroupSettingsPage() {
     });
   }, [enabledLibraryItems, pickerScope, pickerCategory, pickerOnlyNational, pickerKw]);
 
+  const divisions = React.useMemo(
+    () => (tournament ? getEffectiveDivisions(tournament) : []),
+    [tournament]
+  );
+  const selectedSports = React.useMemo(
+    () => (tournament ? getEffectiveSelectedSports(tournament) : []),
+    [tournament]
+  );
+
+  // 切换赛事时默认智能视图：单项默认「按项目看」，多项也可自由切换
+  React.useEffect(() => {
+    if (!tournament) return;
+    setViewMode(selectedSports.length <= 1 ? "by-sport" : "by-division");
+  }, [tournament?.id]);
+
+  const availablePickerGenders = React.useMemo<GenderGroup[]>(() => {
+    if (!pickerScope) return [];
+    const set = new Set<GenderGroup>();
+    if (pickerScope.mode === "batch") {
+      const targetIds = new Set(pickerTargetDivIds);
+      divisions
+        .filter((d) => targetIds.has(d.id))
+        .forEach((d) => d.subGroups.forEach((sg) => set.add(sg.gender)));
+    } else if (pickerScope.mode === "division") {
+      pickerScope.division.subGroups.forEach((sg) => set.add(sg.gender));
+    }
+    return ALL_GENDERS.filter((g) => set.has(g));
+  }, [pickerScope, pickerTargetDivIds, divisions]);
+
   if (!tournament) {
     return <TournamentContextBar currentStep="group-settings" />;
   }
 
-  const divisions = getEffectiveDivisions(tournament);
   const totalSubGroups = divisions.reduce((acc, d) => acc + d.subGroups.length, 0);
-  const allCollapsed =
+  const allDivCollapsed =
     divisions.length > 0 && collapsedDivIds.length >= divisions.length;
+  const allSportCollapsed =
+    selectedSports.length > 0 && collapsedSportIds.length >= selectedSports.length;
+  const allCollapsed = viewMode === "by-sport" ? allSportCollapsed : allDivCollapsed;
 
   const toggleCollapseDiv = (divId: string) => {
     setCollapsedDivIds((prev) =>
       prev.includes(divId) ? prev.filter((id) => id !== divId) : [...prev, divId]
+    );
+  };
+
+  const toggleCollapseSport = (sportId: string) => {
+    setCollapsedSportIds((prev) =>
+      prev.includes(sportId) ? prev.filter((id) => id !== sportId) : [...prev, sportId]
     );
   };
 
@@ -250,19 +316,38 @@ export function FitnessGroupSettingsPage() {
         ((u.divisionId === div.id || u.gradeLabel === div.name) && u.gender === sg.gender)
     );
 
-  const availablePickerGenders = React.useMemo<GenderGroup[]>(() => {
-    if (!pickerScope) return [];
-    const set = new Set<GenderGroup>();
-    if (pickerScope.mode === "batch") {
-      const targetIds = new Set(pickerTargetDivIds);
-      divisions
-        .filter((d) => targetIds.has(d.id))
-        .forEach((d) => d.subGroups.forEach((sg) => set.add(sg.gender)));
-    } else if (pickerScope.mode === "division") {
-      pickerScope.division.subGroups.forEach((sg) => set.add(sg.gender));
+  const openPoolModal = () => {
+    setPoolDraftIds(selectedSports.map((s) => s.sportItemId));
+    setPoolKw("");
+    setPoolCategory("全部");
+    setPoolModalOpen(true);
+  };
+
+  const openSplitMapper = (
+    direction: "by-sport" | "by-division" = viewMode,
+    focusSportId?: string,
+    focusSubKey?: string
+  ) => {
+    if (selectedSports.length === 0) {
+      openPoolModal();
+      toast.info("请先往赛事项目池中添加至少 1 个参赛项目");
+      return;
     }
-    return ALL_GENDERS.filter((g) => set.has(g));
-  }, [pickerScope, pickerTargetDivIds, divisions]);
+    if (divisions.length === 0) {
+      setGroupModalOpen(true);
+      toast.info("请先添加公共参赛组别");
+      return;
+    }
+    const firstDiv = divisions[0];
+    const firstSg = firstDiv?.subGroups[0];
+    setSplitDirection(direction);
+    setSplitActiveSportId(focusSportId || selectedSports[0]?.sportItemId || "");
+    setSplitActiveSubKey(
+      focusSubKey || (firstDiv && firstSg ? `${firstDiv.id}::${firstSg.id}` : "")
+    );
+    setSplitKw("");
+    setSplitMapperOpen(true);
+  };
 
   const handleBatchAddDivisions = () => {
     if (batchGenders.length === 0) {
@@ -342,7 +427,11 @@ export function FitnessGroupSettingsPage() {
     const res = addDivisionsToTournament(tournament.id, toCreate);
     setGroupModalOpen(false);
     if (res.addedDivisions > 0 || res.addedSubGroups > 0) {
-      toast.success(`已添加 ${res.addedDivisions} 个组别（${res.addedSubGroups} 个小组）`);
+      toast.success(
+        res.autoAssignedUnits > 0
+          ? `已添加 ${res.addedDivisions} 个组别（${res.addedSubGroups} 个小组），并自动挂载了 ${res.autoAssignedUnits} 个单项目设项`
+          : `已添加 ${res.addedDivisions} 个组别（${res.addedSubGroups} 个小组）`
+      );
     } else {
       toast.info("所选组别已存在");
     }
@@ -550,7 +639,84 @@ export function FitnessGroupSettingsPage() {
     <div className="space-y-4">
       <TournamentContextBar currentStep="group-settings" />
 
-      {/* 极简工具栏 */}
+      {/* 顶部条 1：本赛事参赛项目池（承接活动项目库 / 平台项目库） */}
+      <section className="mp-card flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <span className="text-[13px] font-semibold">本赛事参赛项目池</span>
+          <span
+            className="rounded px-2 py-0.5 text-[11px]"
+            style={{
+              backgroundColor: "var(--mp-primary-soft)",
+              color: "var(--mp-primary)",
+            }}
+          >
+            {isActivityRestricted
+              ? `来自活动「${linkedActivity?.name ?? ""}」· 严格子集`
+              : hasActivityRefs
+              ? `优先关联活动「${linkedActivity?.name ?? ""}」`
+              : "来自平台标准项目库"}
+          </span>
+
+          {selectedSports.length === 0 ? (
+            <span className="text-[12px]" style={{ color: "var(--mp-text-muted)" }}>
+              尚未选择参赛项目，请先点击右侧添加项目
+            </span>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {selectedSports.map((col) => {
+                const lib = getSportLibraryItemById(col.sportItemId);
+                const mountedCount = tournament.competitionUnits.filter(
+                  (u) => u.sportItemId === col.sportItemId
+                ).length;
+                const hasLocked = tournament.competitionUnits.some(
+                  (u) => u.sportItemId === col.sportItemId && u.locked
+                );
+                return (
+                  <span
+                    key={col.sportItemId}
+                    className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px]"
+                    style={{
+                      backgroundColor: "var(--mp-card-subtle)",
+                      borderColor: "var(--mp-border)",
+                    }}
+                  >
+                    <span className="font-medium">{lib?.name ?? col.sportItemId}</span>
+                    <span className="text-[11px]" style={{ color: "var(--mp-text-muted)" }}>
+                      · 已挂 {mountedCount} 组
+                    </span>
+                    <button
+                      type="button"
+                      disabled={hasLocked}
+                      onClick={() => {
+                        if (!removeSportFromTournament(tournament.id, col.sportItemId)) {
+                          toast.error("该项目下已有锁定设项，不可从项目池移除");
+                        } else {
+                          toast.success(`已从赛事项目池移除「${lib?.name ?? col.sportItemId}」`);
+                        }
+                      }}
+                      className="rounded p-0.5 opacity-60 hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-25"
+                      title={hasLocked ? "下含已锁定设项，不可移除" : "从本项目池移除"}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={openPoolModal}
+          className="mp-btn-secondary inline-flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>管理参赛项目</span>
+        </button>
+      </section>
+
+      {/* 工具栏：双视图切换 + 批量挂载 / 添加组别 */}
       <section className="mp-card flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-[17px] font-semibold">组别与项目</h1>
@@ -561,17 +727,57 @@ export function FitnessGroupSettingsPage() {
               color: "var(--mp-text-muted)",
             }}
           >
-            {divisions.length} 大组 · {totalSubGroups} 小组 · {tournament.competitionUnits.length} 设项
+            {selectedSports.length} 项目 · {divisions.length} 大组 · {totalSubGroups} 小组 ·{" "}
+            {tournament.competitionUnits.length} 设项
           </span>
+
+          <div
+            className="flex rounded-lg border p-0.5 text-[12px]"
+            style={{ borderColor: "var(--mp-border)", backgroundColor: "var(--mp-card-subtle)" }}
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode("by-sport")}
+              className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors"
+              style={
+                viewMode === "by-sport"
+                  ? { backgroundColor: "var(--mp-primary)", color: "#ffffff" }
+                  : { color: "var(--mp-text-secondary)" }
+              }
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span>按项目看</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("by-division")}
+              className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors"
+              style={
+                viewMode === "by-division"
+                  ? { backgroundColor: "var(--mp-primary)", color: "#ffffff" }
+                  : { color: "var(--mp-text-secondary)" }
+              }
+            >
+              <Users className="h-3.5 w-3.5" />
+              <span>按组别看</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {divisions.length > 0 && (
+          {((viewMode === "by-sport" && selectedSports.length > 0) ||
+            (viewMode === "by-division" && divisions.length > 0)) && (
             <button
               type="button"
-              onClick={() =>
-                setCollapsedDivIds(allCollapsed ? [] : divisions.map((d) => d.id))
-              }
+              onClick={() => {
+                if (viewMode === "by-sport") {
+                  setCollapsedSportIds(
+                    allSportCollapsed ? [] : selectedSports.map((s) => s.sportItemId)
+                  );
+                } else {
+                  setCollapsedDivIds(allDivCollapsed ? [] : divisions.map((d) => d.id));
+                }
+              }}
               className="mp-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px]"
             >
               {allCollapsed ? (
@@ -589,39 +795,328 @@ export function FitnessGroupSettingsPage() {
           )}
           <button
             type="button"
-            onClick={() => setGroupModalOpen(true)}
+            onClick={() => openSplitMapper(viewMode)}
             className="mp-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium"
           >
-            <Plus className="h-3.5 w-3.5" />
-            <span>添加组别</span>
+            <ListChecks className="h-3.5 w-3.5" />
+            <span>批量挂载（组别×项目）</span>
           </button>
           <button
             type="button"
-            disabled={divisions.length === 0}
-            onClick={() => openPicker({ mode: "batch" })}
-            className="mp-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12.5px] font-medium disabled:opacity-45"
+            onClick={() => setGroupModalOpen(true)}
+            className="mp-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12.5px] font-medium"
           >
             <Plus className="h-4 w-4" />
-            <span>批量配项目</span>
+            <span>添加公共组别</span>
           </button>
         </div>
       </section>
 
-      {/* 主体：一级汇总 + 二级明细 树形卡片列表 */}
-      {divisions.length === 0 ? (
+      {/* 视图 A：按项目看（项目 → 组别） */}
+      {viewMode === "by-sport" ? (
+        selectedSports.length === 0 ? (
+          <section className="mp-card flex min-h-[240px] flex-col items-center justify-center p-8 text-center">
+            <Layers className="mb-2 h-8 w-8 opacity-35" />
+            <div className="text-[14.5px] font-medium">本赛事暂未选择参赛项目</div>
+            <p className="mt-1 text-[12px]" style={{ color: "var(--mp-text-muted)" }}>
+              先选定项目池，再添加公共组别即可自动生成或按需勾选
+            </p>
+            <button
+              type="button"
+              onClick={openPoolModal}
+              className="mp-btn-primary mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-[13px]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>管理参赛项目</span>
+            </button>
+          </section>
+        ) : (
+          <div className="space-y-3">
+            {selectedSports.map((col) => {
+              const lib = getSportLibraryItemById(col.sportItemId);
+              const isCollapsed = collapsedSportIds.includes(col.sportItemId);
+              const unitsForSport = tournament.competitionUnits.filter(
+                (u) => u.sportItemId === col.sportItemId
+              );
+
+              return (
+                <section key={col.sportItemId} className="mp-card overflow-hidden">
+                  {/* 项目父行 */}
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                    style={{
+                      backgroundColor: "var(--mp-card-subtle)",
+                      borderBottom: isCollapsed ? undefined : "1px solid var(--mp-border)",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleCollapseSport(col.sportItemId)}
+                      className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5 text-left"
+                    >
+                      {isCollapsed ? (
+                        <ChevronRight className="h-4 w-4 shrink-0 opacity-65" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4 shrink-0 opacity-65" />
+                      )}
+                      <span className="text-[15px] font-semibold">
+                        {lib?.name ?? col.sportItemId}
+                      </span>
+                      {lib && (
+                        <span
+                          className="rounded px-2 py-0.5 text-[11px]"
+                          style={{
+                            backgroundColor: "var(--mp-card-bg)",
+                            color: "var(--mp-text-muted)",
+                          }}
+                        >
+                          {lib.sportCategory} · {SCORING_KIND_LABEL[lib.scoringKind]}
+                        </span>
+                      )}
+                      <span
+                        className="rounded px-2 py-0.5 text-[11px] font-medium"
+                        style={{
+                          backgroundColor: "var(--mp-primary-soft)",
+                          color: "var(--mp-primary)",
+                        }}
+                      >
+                        已挂 {unitsForSport.length} 个组别
+                      </span>
+                    </button>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {unitsForSport.length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cnt = syncSportRuleAcrossTournament(
+                              tournament.id,
+                              unitsForSport[0].id
+                            );
+                            toast.success(
+                              cnt > 0
+                                ? `已将「${unitsForSport[0].gradeLabel}」的微调规则同步至其他 ${cnt} 个未锁定组别`
+                                : "其他组别均已锁定或无需同步"
+                            );
+                          }}
+                          className="mp-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px]"
+                        >
+                          <Copy className="h-3 w-3" />
+                          <span>同步首组规则给全部</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openSplitMapper("by-sport", col.sportItemId)}
+                        className="mp-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-medium"
+                      >
+                        <ListChecks className="h-3.5 w-3.5" />
+                        <span>勾选组别</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 该项目下挂载的组别小项卡片网格 */}
+                  {!isCollapsed && (
+                    <div className="p-4">
+                      {unitsForSport.length === 0 ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed p-4 text-[12.5px]" style={{ borderColor: "var(--mp-border)", color: "var(--mp-text-muted)" }}>
+                          <span>
+                            {divisions.length === 0
+                              ? "尚未创建公共组别，请先点击右上角「添加公共组别」"
+                              : "当前项目尚未挂载到任何组别，可点击右上角「勾选组别」批量勾选"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              divisions.length === 0
+                                ? setGroupModalOpen(true)
+                                : openSplitMapper("by-sport", col.sportItemId)
+                            }
+                            className="mp-btn-primary px-3 py-1 text-[12px]"
+                          >
+                            {divisions.length === 0 ? "+ 添加公共组别" : "去勾选组别"}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                          {unitsForSport.map((u) => {
+                            const div = divisions.find(
+                              (d) => d.id === u.divisionId || d.name === u.gradeLabel
+                            );
+                            const isIndividual =
+                              (u.entryForm ??
+                                (u.playMode === "INDIVIDUAL_RANKING"
+                                  ? "INDIVIDUAL"
+                                  : "TEAM")) === "INDIVIDUAL";
+                            const ruleSummary = formatUnitRuleLine(u, lib);
+                            const isCustomized = hasCustomRuleOverride(u, lib);
+
+                            return (
+                              <div
+                                key={u.id}
+                                className="flex flex-col justify-between gap-2.5 rounded-xl border p-3 transition-colors"
+                                style={{
+                                  backgroundColor: "var(--mp-card-subtle)",
+                                  borderColor: u.locked
+                                    ? "rgba(245, 158, 11, 0.45)"
+                                    : "var(--mp-border)",
+                                }}
+                              >
+                                <div className="space-y-1.5">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                      <span className="truncate text-[13.5px] font-semibold leading-snug">
+                                        {u.gradeLabel} · {GENDER_LABEL[u.gender]}组
+                                      </span>
+                                      {isCustomized && (
+                                        <span
+                                          className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium"
+                                          style={{
+                                            backgroundColor: "var(--mp-warning-soft)",
+                                            color: "var(--mp-warning)",
+                                          }}
+                                        >
+                                          已微调
+                                        </span>
+                                      )}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(u.locked)}
+                                      onClick={() => {
+                                        if (removeTournamentUnit(tournament.id, u.id)) {
+                                          toast.success("已移除该组别设项");
+                                        }
+                                      }}
+                                      className={`-mr-1 -mt-0.5 shrink-0 rounded p-1 transition-opacity ${
+                                        u.locked
+                                          ? "cursor-not-allowed opacity-30"
+                                          : "opacity-65 hover:bg-black/5 hover:opacity-100"
+                                      }`}
+                                      style={{
+                                        color: u.locked
+                                          ? "var(--mp-text-muted)"
+                                          : "var(--mp-danger)",
+                                      }}
+                                      title={u.locked ? "已锁定，不可删除" : "移除设项"}
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+
+                                  {div && (
+                                    <div className="text-[11px]" style={{ color: "var(--mp-text-muted)" }}>
+                                      {formatDivisionEligibility(div.eligibility)}
+                                    </div>
+                                  )}
+
+                                  <div className="flex min-w-0 items-center gap-1.5">
+                                    <span
+                                      className="shrink-0 rounded px-1.5 py-0.5 text-[10.5px] font-medium"
+                                      style={
+                                        lib?.participantUnit === "PAIR"
+                                          ? {
+                                              backgroundColor: "var(--mp-purple-soft)",
+                                              color: "var(--mp-purple)",
+                                            }
+                                          : isIndividual
+                                          ? {
+                                              backgroundColor: "var(--mp-success-soft)",
+                                              color: "var(--mp-success)",
+                                            }
+                                          : {
+                                              backgroundColor: "var(--mp-primary-soft)",
+                                              color: "var(--mp-primary)",
+                                            }
+                                      }
+                                    >
+                                      {lib?.participantUnit === "PAIR"
+                                        ? "双人"
+                                        : isIndividual
+                                        ? "个人"
+                                        : "团体"}
+                                    </span>
+                                    <span
+                                      className="min-w-0 truncate text-[11.5px]"
+                                      style={{ color: "var(--mp-text-muted)" }}
+                                      title={ruleSummary}
+                                    >
+                                      {ruleSummary}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div
+                                  className="flex items-center justify-between border-t pt-2"
+                                  style={{ borderColor: "var(--mp-border)" }}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = toggleTournamentUnitLock(tournament.id, u.id);
+                                      toast.success(
+                                        next ? "已锁定，防止误删" : "已解锁，可微调或删除"
+                                      );
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors hover:bg-black/5"
+                                    style={
+                                      u.locked
+                                        ? { color: "#f59e0b", fontWeight: 500 }
+                                        : { color: "var(--mp-text-muted)" }
+                                    }
+                                    title={
+                                      u.locked
+                                        ? "已锁定：当前组别项目已开赛或已上锁，不可删除，点击解锁"
+                                        : "未锁定：可微调参数或删除，点击上锁保护"
+                                    }
+                                  >
+                                    {u.locked ? (
+                                      <Lock className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <Unlock className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>{u.locked ? "锁定" : "未锁"}</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => openOverrideModal(u, lib)}
+                                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] opacity-75 transition-opacity hover:bg-black/5 hover:opacity-100"
+                                    title="规则微调"
+                                  >
+                                    <Settings2 className="h-3.5 w-3.5" />
+                                    <span>微调</span>
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        )
+      ) : divisions.length === 0 ? (
+        /* 视图 B：按组别看（空态） */
         <section className="mp-card flex min-h-[240px] flex-col items-center justify-center p-8 text-center">
           <Users className="mb-2 h-8 w-8 opacity-35" />
-          <div className="text-[14.5px] font-medium">暂无参赛组别</div>
+          <div className="text-[14.5px] font-medium">暂无公共参赛组别</div>
           <button
             type="button"
             onClick={() => setGroupModalOpen(true)}
             className="mp-btn-primary mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-[13px]"
           >
             <Plus className="h-4 w-4" />
-            <span>添加组别</span>
+            <span>添加公共组别</span>
           </button>
         </section>
       ) : (
+        /* 视图 B：按组别看（既有树形大组→性别小组→项目卡片） */
         <div className="space-y-3">
           {divisions.map((div) => {
             const isCollapsed = collapsedDivIds.includes(div.id);
@@ -1930,6 +2425,738 @@ export function FitnessGroupSettingsPage() {
                     保存
                   </button>
                 </div>
+              </div>
+            </>
+          );
+        })()}
+      </FitnessModal>
+      {/* 弹窗 4：管理赛事参赛项目池 */}
+      <FitnessModal
+        open={poolModalOpen}
+        onClose={() => setPoolModalOpen(false)}
+        maxWidthClass="max-w-[680px]"
+      >
+        <div
+          className="flex items-center justify-between border-b px-5 py-3.5"
+          style={{ borderColor: "var(--mp-border)" }}
+        >
+          <div>
+            <h3 className="text-[16px] font-semibold">管理本赛事参赛项目池</h3>
+            <p className="text-[11.5px]" style={{ color: "var(--mp-text-muted)" }}>
+              {isActivityRestricted
+                ? `已开启活动白名单约束：仅从「${linkedActivity?.name ?? "活动"}」项目库勾选子集`
+                : hasActivityRefs
+                ? `已置顶「${linkedActivity?.name ?? "活动"}」项目库，亦可补充平台其他标准项目`
+                : "从平台标准项目库勾选本次赛事需要开展的项目（可随时增删未锁定项目）"}
+            </p>
+          </div>
+          <button type="button" onClick={() => setPoolModalOpen(false)} className="rounded-md p-1">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-3 border-b px-5 py-3" style={{ borderColor: "var(--mp-border)" }}>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[180px]">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 opacity-50" />
+              <input
+                type="text"
+                value={poolKw}
+                onChange={(e) => setPoolKw(e.target.value)}
+                placeholder="搜索项目名称或大类..."
+                className="w-full rounded-lg border py-1.5 pl-8 pr-3 text-[12.5px]"
+                style={fieldStyle}
+              />
+            </div>
+            <select
+              value={poolCategory}
+              onChange={(e) => setPoolCategory(e.target.value)}
+              className="rounded-lg border px-2.5 py-1.5 text-[12.5px]"
+              style={fieldStyle}
+            >
+              {pickerCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-5">
+          <div className="grid gap-2 sm:grid-cols-2">
+            {enabledLibraryItems
+              .filter(
+                (i) =>
+                  (poolCategory === "全部" || i.sportCategory === poolCategory) &&
+                  (!poolKw.trim() ||
+                    i.name.toLowerCase().includes(poolKw.trim().toLowerCase()) ||
+                    i.sportCategory.toLowerCase().includes(poolKw.trim().toLowerCase()))
+              )
+              .map((item) => {
+                const checked = poolDraftIds.includes(item.id);
+                const isActRef = activityRefIds.has(item.id);
+                const isLocked = tournament.competitionUnits.some(
+                  (u) => u.sportItemId === item.id && u.locked
+                );
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={checked && isLocked}
+                    onClick={() =>
+                      setPoolDraftIds((prev) =>
+                        prev.includes(item.id)
+                          ? prev.filter((id) => id !== item.id)
+                          : [...prev, item.id]
+                      )
+                    }
+                    className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-[12.5px] disabled:opacity-65"
+                    style={
+                      checked
+                        ? {
+                            backgroundColor: "var(--mp-primary-soft)",
+                            borderColor: "var(--mp-primary)",
+                          }
+                        : {
+                            backgroundColor: "var(--mp-card-subtle)",
+                            borderColor: "var(--mp-border)",
+                          }
+                    }
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 font-medium">
+                        <span className="truncate">{item.name}</span>
+                        {isActRef && (
+                          <span
+                            className="rounded px-1 py-0.5 text-[10px]"
+                            style={{
+                              backgroundColor: "var(--mp-card-bg)",
+                              color: "var(--mp-primary)",
+                            }}
+                          >
+                            活动项
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px]" style={{ color: "var(--mp-text-muted)" }}>
+                        {item.sportCategory} · {PARTICIPANT_UNIT_LABEL[item.participantUnit]} ·{" "}
+                        {SCORING_KIND_LABEL[item.scoringKind]}
+                      </div>
+                    </div>
+                    <span
+                      className="shrink-0 text-[11.5px] font-semibold"
+                      style={{ color: checked ? "var(--mp-primary)" : "var(--mp-text-muted)" }}
+                    >
+                      {isLocked && checked ? "已锁" : checked ? "✓ 已选" : "选择"}
+                    </span>
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+
+        <div
+          className="flex items-center justify-between border-t px-5 py-3.5"
+          style={{ borderColor: "var(--mp-border)" }}
+        >
+          <span className="text-[12px]" style={{ color: "var(--mp-text-muted)" }}>
+            已选 {poolDraftIds.length} 个参赛项目
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPoolModalOpen(false)}
+              className="mp-btn-secondary px-3.5 py-1.5 text-[12.5px]"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const res = setTournamentSelectedSports(tournament.id, poolDraftIds);
+                setPoolModalOpen(false);
+                if (res.lockedKept.length > 0) {
+                  toast.warning(
+                    `已更新项目池（${res.lockedKept.join("、")} 存在已锁定设项，未移除）`
+                  );
+                } else {
+                  toast.success(
+                    `已更新本赛事参赛项目池（当前共 ${poolDraftIds.length} 项）`
+                  );
+                }
+              }}
+              className="mp-btn-primary px-4 py-1.5 text-[12.5px] font-medium"
+            >
+              保存项目池
+            </button>
+          </div>
+        </div>
+      </FitnessModal>
+
+      {/* 弹窗 5：左右分栏主从批量挂载（替代宽表格矩阵，零横向滚动） */}
+      <FitnessModal
+        open={splitMapperOpen}
+        onClose={() => setSplitMapperOpen(false)}
+        maxWidthClass="max-w-[840px]"
+      >
+        {(() => {
+          const allSubPairs = divisions.flatMap((div) =>
+            div.subGroups.map((sg) => ({
+              key: `${div.id}::${sg.id}`,
+              div,
+              sg,
+            }))
+          );
+          const activeSportCol =
+            selectedSports.find((s) => s.sportItemId === splitActiveSportId) ??
+            selectedSports[0];
+          const activeSportLib = activeSportCol
+            ? getSportLibraryItemById(activeSportCol.sportItemId)
+            : undefined;
+          const activeSubPair =
+            allSubPairs.find((p) => p.key === splitActiveSubKey) ?? allSubPairs[0];
+
+          const kwLower = splitKw.trim().toLowerCase();
+
+          return (
+            <>
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5"
+                style={{ borderColor: "var(--mp-border)" }}
+              >
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h3 className="text-[16px] font-semibold">批量挂载：组别 × 项目</h3>
+                  <div
+                    className="flex rounded-lg border p-0.5 text-[11.5px]"
+                    style={{
+                      borderColor: "var(--mp-border)",
+                      backgroundColor: "var(--mp-card-subtle)",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSplitDirection("by-sport")}
+                      className="rounded-md px-2.5 py-1 font-medium"
+                      style={
+                        splitDirection === "by-sport"
+                          ? { backgroundColor: "var(--mp-primary)", color: "#ffffff" }
+                          : { color: "var(--mp-text-secondary)" }
+                      }
+                    >
+                      选项目 → 勾组别（推荐）
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSplitDirection("by-division")}
+                      className="rounded-md px-2.5 py-1 font-medium"
+                      style={
+                        splitDirection === "by-division"
+                          ? { backgroundColor: "var(--mp-primary)", color: "#ffffff" }
+                          : { color: "var(--mp-text-secondary)" }
+                      }
+                    >
+                      选组别 → 勾项目
+                    </button>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSplitMapperOpen(false)}
+                  className="rounded-md p-1"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* 左右分栏主从区 */}
+              <div className="grid h-[440px] grid-cols-12 overflow-hidden">
+                {/* 左栏（纵向滚动 + 搜索） */}
+                <div
+                  className="col-span-5 flex flex-col border-r overflow-hidden"
+                  style={{ borderColor: "var(--mp-border)", backgroundColor: "var(--mp-card-subtle)" }}
+                >
+                  <div className="border-b p-2.5" style={{ borderColor: "var(--mp-border)" }}>
+                    <input
+                      type="text"
+                      value={splitKw}
+                      onChange={(e) => setSplitKw(e.target.value)}
+                      placeholder={
+                        splitDirection === "by-sport"
+                          ? "搜索赛事项目池..."
+                          : "搜索年级/U组/性别组..."
+                      }
+                      className="w-full rounded-lg border px-2.5 py-1.5 text-[12px]"
+                      style={fieldStyle}
+                    />
+                  </div>
+                  <div className="flex-1 space-y-1 overflow-y-auto p-2.5">
+                    {splitDirection === "by-sport"
+                      ? selectedSports
+                          .filter((col) => {
+                            if (!kwLower) return true;
+                            const lib = getSportLibraryItemById(col.sportItemId);
+                            return (
+                              (lib?.name ?? "").toLowerCase().includes(kwLower) ||
+                              (lib?.sportCategory ?? "").toLowerCase().includes(kwLower)
+                            );
+                          })
+                          .map((col) => {
+                            const lib = getSportLibraryItemById(col.sportItemId);
+                            const active = activeSportCol?.sportItemId === col.sportItemId;
+                            const mounted = tournament.competitionUnits.filter(
+                              (u) => u.sportItemId === col.sportItemId
+                            ).length;
+                            return (
+                              <button
+                                key={col.sportItemId}
+                                type="button"
+                                onClick={() => setSplitActiveSportId(col.sportItemId)}
+                                className="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-[12.5px]"
+                                style={
+                                  active
+                                    ? {
+                                        backgroundColor: "var(--mp-primary-soft)",
+                                        borderColor: "var(--mp-primary)",
+                                      }
+                                    : {
+                                        backgroundColor: "var(--mp-card-bg)",
+                                        borderColor: "var(--mp-border)",
+                                      }
+                                }
+                              >
+                                <div className="min-w-0">
+                                  <div className="truncate font-semibold">
+                                    {lib?.name ?? col.sportItemId}
+                                  </div>
+                                  <div className="text-[11px]" style={{ color: "var(--mp-text-muted)" }}>
+                                    {lib?.sportCategory}
+                                  </div>
+                                </div>
+                                <span
+                                  className="shrink-0 rounded px-1.5 py-0.5 text-[11px]"
+                                  style={{
+                                    backgroundColor: "var(--mp-card-subtle)",
+                                    color: active ? "var(--mp-primary)" : "var(--mp-text-muted)",
+                                  }}
+                                >
+                                  {mounted}/{allSubPairs.length} 组
+                                </span>
+                              </button>
+                            );
+                          })
+                      : allSubPairs
+                          .filter((pair) => {
+                            if (!kwLower) return true;
+                            return (
+                              pair.div.name.toLowerCase().includes(kwLower) ||
+                              GENDER_LABEL[pair.sg.gender].includes(kwLower)
+                            );
+                          })
+                          .map((pair) => {
+                            const active = activeSubPair?.key === pair.key;
+                            const mounted = selectedSports.filter((s) =>
+                              Boolean(
+                                findUnitForMatrixCell(
+                                  tournament.competitionUnits,
+                                  pair.div,
+                                  pair.sg,
+                                  s.sportItemId
+                                )
+                              )
+                            ).length;
+                            return (
+                              <button
+                                key={pair.key}
+                                type="button"
+                                onClick={() => setSplitActiveSubKey(pair.key)}
+                                className="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-[12.5px]"
+                                style={
+                                  active
+                                    ? {
+                                        backgroundColor: "var(--mp-primary-soft)",
+                                        borderColor: "var(--mp-primary)",
+                                      }
+                                    : {
+                                        backgroundColor: "var(--mp-card-bg)",
+                                        borderColor: "var(--mp-border)",
+                                      }
+                                }
+                              >
+                                <div className="min-w-0">
+                                  <div className="truncate font-semibold">
+                                    {pair.div.name} · {GENDER_LABEL[pair.sg.gender]}组
+                                  </div>
+                                  <div className="truncate text-[11px]" style={{ color: "var(--mp-text-muted)" }}>
+                                    {formatDivisionEligibility(pair.div.eligibility)}
+                                  </div>
+                                </div>
+                                <span
+                                  className="shrink-0 rounded px-1.5 py-0.5 text-[11px]"
+                                  style={{
+                                    backgroundColor: "var(--mp-card-subtle)",
+                                    color: active ? "var(--mp-primary)" : "var(--mp-text-muted)",
+                                  }}
+                                >
+                                  {mounted}/{selectedSports.length} 项
+                                </span>
+                              </button>
+                            );
+                          })}
+                  </div>
+                </div>
+
+                {/* 右栏（快捷操作 + 分组勾选） */}
+                <div className="col-span-7 flex flex-col overflow-hidden">
+                  {splitDirection === "by-sport" && activeSportCol ? (
+                    <>
+                      <div
+                        className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 text-[12px]"
+                        style={{ borderColor: "var(--mp-border)" }}
+                      >
+                        <span className="font-semibold">
+                          为「{activeSportLib?.name ?? activeSportCol.sportItemId}」勾选组别：
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const ids = new Set(allSubPairs.map((p) => p.sg.id));
+                              const r = batchSetSportSubGroups(
+                                tournament.id,
+                                activeSportCol.sportItemId,
+                                ids
+                              );
+                              toast.success(`已新增挂载 ${r.added} 个兼容组别`);
+                            }}
+                            className="mp-btn-secondary px-2 py-1 text-[11px]"
+                          >
+                            全选兼容组
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const ids = new Set(
+                                allSubPairs
+                                  .filter((p) => p.sg.gender === "MALE" || p.sg.gender === "FEMALE")
+                                  .map((p) => p.sg.id)
+                              );
+                              batchSetSportSubGroups(
+                                tournament.id,
+                                activeSportCol.sportItemId,
+                                ids
+                              );
+                              toast.success("已设为仅男/女子组");
+                            }}
+                            className="mp-btn-secondary px-2 py-1 text-[11px]"
+                          >
+                            仅男+女
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const ids = new Set(
+                                allSubPairs
+                                  .filter((p) => p.sg.gender === "MIXED")
+                                  .map((p) => p.sg.id)
+                              );
+                              batchSetSportSubGroups(
+                                tournament.id,
+                                activeSportCol.sportItemId,
+                                ids
+                              );
+                              toast.success("已设为仅男女混合组");
+                            }}
+                            className="mp-btn-secondary px-2 py-1 text-[11px]"
+                          >
+                            仅混合组
+                          </button>
+                          {selectedSports.findIndex(
+                            (s) => s.sportItemId === activeSportCol.sportItemId
+                          ) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const idx = selectedSports.findIndex(
+                                  (s) => s.sportItemId === activeSportCol.sportItemId
+                                );
+                                const prevSportId = selectedSports[idx - 1]?.sportItemId;
+                                if (!prevSportId) return;
+                                const prevSubIds = new Set(
+                                  allSubPairs
+                                    .filter((p) =>
+                                      Boolean(
+                                        findUnitForMatrixCell(
+                                          tournament.competitionUnits,
+                                          p.div,
+                                          p.sg,
+                                          prevSportId
+                                        )
+                                      )
+                                    )
+                                    .map((p) => p.sg.id)
+                                );
+                                batchSetSportSubGroups(
+                                  tournament.id,
+                                  activeSportCol.sportItemId,
+                                  prevSubIds
+                                );
+                                toast.success("已沿用上一项目组别勾法");
+                              }}
+                              className="mp-btn-secondary px-2 py-1 text-[11px]"
+                              style={{ color: "var(--mp-primary)" }}
+                            >
+                              沿用上一项
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const r = batchSetSportSubGroups(
+                                tournament.id,
+                                activeSportCol.sportItemId,
+                                new Set()
+                              );
+                              toast.info(
+                                r.lockedKept > 0
+                                  ? `已清空未锁组别（保留 ${r.lockedKept} 个已锁）`
+                                  : "已清空本项所有组别"
+                              );
+                            }}
+                            className="mp-btn-secondary px-2 py-1 text-[11px]"
+                          >
+                            清空未锁
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex-1 space-y-3 overflow-y-auto p-4">
+                        {divisions.map((div) => (
+                          <div
+                            key={div.id}
+                            className="rounded-xl border p-3"
+                            style={{
+                              backgroundColor: "var(--mp-card-subtle)",
+                              borderColor: "var(--mp-border)",
+                            }}
+                          >
+                            <div className="mb-2 flex items-center justify-between text-[12.5px]">
+                              <span className="font-semibold">{div.name}</span>
+                              <span className="text-[11px]" style={{ color: "var(--mp-text-muted)" }}>
+                                {formatDivisionEligibility(div.eligibility)}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {div.subGroups.map((sg) => {
+                                const unit = findUnitForMatrixCell(
+                                  tournament.competitionUnits,
+                                  div,
+                                  sg,
+                                  activeSportCol.sportItemId
+                                );
+                                const compatible = isGenderCompatibleWithSport(
+                                  sg.gender,
+                                  activeSportCol.sportItemId
+                                );
+                                const checked = Boolean(unit);
+                                return (
+                                  <button
+                                    key={sg.id}
+                                    type="button"
+                                    disabled={!compatible || Boolean(unit?.locked)}
+                                    onClick={() => {
+                                      const res = toggleMatrixCell(
+                                        tournament.id,
+                                        div.id,
+                                        sg.id,
+                                        activeSportCol.sportItemId
+                                      );
+                                      if (res === "locked") toast.warning("已锁定，不可移除");
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[12px] disabled:cursor-not-allowed disabled:opacity-45"
+                                    style={
+                                      checked
+                                        ? {
+                                            backgroundColor: "var(--mp-primary)",
+                                            borderColor: "var(--mp-primary)",
+                                            color: "#ffffff",
+                                            fontWeight: 500,
+                                          }
+                                        : fieldStyle
+                                    }
+                                  >
+                                    {unit?.locked ? (
+                                      <Lock className="h-3 w-3" />
+                                    ) : checked ? (
+                                      <Check className="h-3 w-3" />
+                                    ) : null}
+                                    <span>{GENDER_LABEL[sg.gender]}组</span>
+                                    {!compatible && (
+                                      <span className="text-[10px] opacity-80">(不兼容)</span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  ) : splitDirection === "by-division" && activeSubPair ? (
+                    <>
+                      <div
+                        className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 text-[12px]"
+                        style={{ borderColor: "var(--mp-border)" }}
+                      >
+                        <span className="font-semibold">
+                          为「{activeSubPair.div.name} · {GENDER_LABEL[activeSubPair.sg.gender]}组」勾选项目：
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const ids = new Set(selectedSports.map((s) => s.sportItemId));
+                              const r = batchSetSubGroupSports(
+                                tournament.id,
+                                activeSubPair.div.id,
+                                activeSubPair.sg.id,
+                                ids
+                              );
+                              toast.success(`已挂载 ${r.added} 个兼容项目`);
+                            }}
+                            className="mp-btn-secondary px-2 py-1 text-[11px]"
+                          >
+                            全选兼容项
+                          </button>
+                          {allSubPairs.findIndex((p) => p.key === activeSubPair.key) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const idx = allSubPairs.findIndex(
+                                  (p) => p.key === activeSubPair.key
+                                );
+                                const prev = allSubPairs[idx - 1];
+                                if (!prev) return;
+                                const prevSportIds = new Set(
+                                  selectedSports
+                                    .filter((s) =>
+                                      Boolean(
+                                        findUnitForMatrixCell(
+                                          tournament.competitionUnits,
+                                          prev.div,
+                                          prev.sg,
+                                          s.sportItemId
+                                        )
+                                      )
+                                    )
+                                    .map((s) => s.sportItemId)
+                                );
+                                batchSetSubGroupSports(
+                                  tournament.id,
+                                  activeSubPair.div.id,
+                                  activeSubPair.sg.id,
+                                  prevSportIds
+                                );
+                                toast.success("已复制上一组别项目");
+                              }}
+                              className="mp-btn-secondary px-2 py-1 text-[11px]"
+                              style={{ color: "var(--mp-primary)" }}
+                            >
+                              复制上一组
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              batchSetSubGroupSports(
+                                tournament.id,
+                                activeSubPair.div.id,
+                                activeSubPair.sg.id,
+                                new Set()
+                              );
+                              toast.info("已清空当前小组未锁定项目");
+                            }}
+                            className="mp-btn-secondary px-2 py-1 text-[11px]"
+                          >
+                            清空未锁
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex-1 overflow-y-auto p-4">
+                        <div className="flex flex-wrap gap-2">
+                          {selectedSports.map((col) => {
+                            const lib = getSportLibraryItemById(col.sportItemId);
+                            const unit = findUnitForMatrixCell(
+                              tournament.competitionUnits,
+                              activeSubPair.div,
+                              activeSubPair.sg,
+                              col.sportItemId
+                            );
+                            const compatible = isGenderCompatibleWithSport(
+                              activeSubPair.sg.gender,
+                              col.sportItemId
+                            );
+                            const checked = Boolean(unit);
+                            return (
+                              <button
+                                key={col.sportItemId}
+                                type="button"
+                                disabled={!compatible || Boolean(unit?.locked)}
+                                onClick={() => {
+                                  const res = toggleMatrixCell(
+                                    tournament.id,
+                                    activeSubPair.div.id,
+                                    activeSubPair.sg.id,
+                                    col.sportItemId
+                                  );
+                                  if (res === "locked") toast.warning("已锁定，不可移除");
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] disabled:cursor-not-allowed disabled:opacity-45"
+                                style={
+                                  checked
+                                    ? {
+                                        backgroundColor: "var(--mp-primary)",
+                                        borderColor: "var(--mp-primary)",
+                                        color: "#ffffff",
+                                        fontWeight: 500,
+                                      }
+                                    : fieldStyle
+                                }
+                              >
+                                {unit?.locked ? (
+                                  <Lock className="h-3 w-3" />
+                                ) : checked ? (
+                                  <Check className="h-3 w-3" />
+                                ) : null}
+                                <span>{lib?.name ?? col.sportItemId}</span>
+                                {!compatible && (
+                                  <span className="text-[10px] opacity-80">(不兼容)</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+
+              <div
+                className="flex items-center justify-between border-t px-5 py-3.5"
+                style={{ borderColor: "var(--mp-border)" }}
+              >
+                <span className="text-[12px]" style={{ color: "var(--mp-text-muted)" }}>
+                  勾选即时生效 · 已锁定设项自动受保护，当前共 {tournament.competitionUnits.length} 个设项
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSplitMapperOpen(false)}
+                  className="mp-btn-primary px-4 py-1.5 text-[12.5px] font-medium"
+                >
+                  完成
+                </button>
               </div>
             </>
           );

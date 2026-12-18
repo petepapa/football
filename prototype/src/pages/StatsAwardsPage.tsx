@@ -787,7 +787,7 @@ export function StatsAwardsPage() {
 
         <span className="pb-3 text-[12px] text-muted-foreground">
           {statsTab === "race" && "分阶段查看积分榜、晋级对阵树与轮次赛程"}
-          {statsTab === "players" && "全设项个人射手榜与全场 MVP 榜并列展示"}
+          {statsTab === "players" && "全设项个人射手榜与MVP榜并列展示"}
           {statsTab === "team_discipline" && "停赛名单警示、历史红黄牌记录与球队攻防纪律榜"}
         </span>
       </div>
@@ -1658,7 +1658,7 @@ export function StatsAwardsPage() {
           <Card className="surface overflow-hidden">
             <CardHeader className="border-b pb-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <CardTitle className="text-[14px]">全场 MVP 榜</CardTitle>
+                <CardTitle className="text-[14px]">MVP榜</CardTitle>
                 <span className="text-[11px] text-muted-foreground">
                   {mvps.length > 0
                     ? `全设项累计 · ${mvps.length} 人 · 同次进球多居前`
@@ -1668,7 +1668,7 @@ export function StatsAwardsPage() {
             </CardHeader>
             <CardContent className="p-0">
               {mvps.length === 0 ? (
-                <div className="py-10 text-center text-[12px] text-muted-foreground">暂无全场 MVP 记录</div>
+                <div className="py-10 text-center text-[12px] text-muted-foreground">暂无 MVP 记录</div>
               ) : (
                 <>
                   <div>

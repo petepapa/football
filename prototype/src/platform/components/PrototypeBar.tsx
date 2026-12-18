@@ -15,7 +15,11 @@ export function PrototypeBar() {
   const navigate = useNavigate();
   const currentProject = getProjectByPathname(pathname);
 
-  if (pathname === "/" || pathname.startsWith("/master-platform")) {
+  if (
+    pathname === "/" ||
+    pathname.startsWith("/master-platform") ||
+    pathname.startsWith("/smart-rope")
+  ) {
     return null;
   }
 

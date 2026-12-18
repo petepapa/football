@@ -59,6 +59,7 @@ import {
   JERSEY_COLORS,
   saveMatchDraft,
   submitMatchResult,
+  swapMatchHomeAway,
   updateMatchJerseys,
   updateMatchStarters,
   usePrototypeState,
@@ -258,7 +259,7 @@ function EventIcon({
 export function MatchDetailPage() {
   const navigate = useNavigate();
   const { matchId = "" } = useParams();
-  const { disciplines, entries } = usePrototypeState();
+  const { disciplines, entries, closedDisciplineIds } = usePrototypeState();
 
   const allMatches = getMergedMatches();
   const match = allMatches.find((m) => m.id === matchId);
@@ -366,7 +367,13 @@ export function MatchDetailPage() {
   const [editPlayer, setEditPlayer] = React.useState<string>("");
   const [editPlayerIn, setEditPlayerIn] = React.useState<string>("");
 
+  const skipNextSyncRef = React.useRef(false);
+
   React.useEffect(() => {
+    if (skipNextSyncRef.current) {
+      skipNextSyncRef.current = false;
+      return;
+    }
     if (!match || !exec) return;
     setResultType(exec.resultType);
     setForfeitSide(exec.forfeitSide ?? "away");
@@ -511,6 +518,43 @@ export function MatchDetailPage() {
       `已将${jerseyModalSide === "home" ? "主队" : "客队"}球衣颜色修改为「${chosen.label}」并保存`
     );
     setJerseyModalSide(null);
+  };
+
+  const canSwapHomeAway = Boolean(
+    match &&
+      match.status !== "locked" &&
+      match.home !== "轮空" &&
+      match.away !== "轮空" &&
+      !closedDisciplineIds.includes(match.disciplineId)
+  );
+
+  const handleSwapMatchHomeAway = () => {
+    if (!match || !exec) return;
+    if (exec.homeScore !== exec.awayScore) {
+      skipNextSyncRef.current = true;
+    }
+    const res = swapMatchHomeAway(match.id);
+    if (!res.ok) {
+      skipNextSyncRef.current = false;
+      toast.warning(res.error ?? "当前状态不支持主客对调");
+      return;
+    }
+    setHomeJersey(awayJersey);
+    setAwayJersey(homeJersey);
+    setHomeStarters(awayStarters);
+    setAwayStarters(homeStarters);
+    setHomeScore(awayScore);
+    setAwayScore(homeScore);
+    setPenaltyHome(penaltyAway);
+    setPenaltyAway(penaltyHome);
+    setForfeitSide((prev) => (prev === "home" ? "away" : "home"));
+    setEvents((prev) =>
+      prev.map((ev) => ({ ...ev, team: ev.team === "home" ? "away" : "home" }))
+    );
+    setEditStartersSide(null);
+    setPcSwapState(null);
+    setEditingId(null);
+    toast.success("已对调主客");
   };
 
   const applyForfeitPreset = (side: "home" | "away") => {
@@ -1414,6 +1458,21 @@ export function MatchDetailPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!canSwapHomeAway}
+              title={
+                canSwapHomeAway
+                  ? "主客对调（已录数据同步跟随）"
+                  : "当前场次不可对调"
+              }
+              className="gap-1.5"
+              onClick={handleSwapMatchHomeAway}
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              主客对调
+            </Button>
             <Button
               size="sm"
               variant="outline"

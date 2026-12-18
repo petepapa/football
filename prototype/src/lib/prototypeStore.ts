@@ -10,6 +10,7 @@ import {
   type MatchItem,
   type Student,
 } from "@/lib/data";
+import { swapDrawAssignment } from "@/lib/drawStore";
 
 export interface RosterLogItem {
   time: string;
@@ -625,6 +626,7 @@ interface PrototypeState {
   closedDisciplineIds: string[];
   awardPlans: Record<string, DisciplineAwardPlan>;
   drawSlotOverrides: Record<string, string>;
+  swappedHomeAwayMatchIds: string[];
 }
 
 const defaultLogs: RosterLogItem[] = [
@@ -1228,6 +1230,7 @@ let state: PrototypeState = {
   closedDisciplineIds: [],
   awardPlans: {},
   drawSlotOverrides: {},
+  swappedHomeAwayMatchIds: [],
 };
 
 const listeners = new Set<() => void>();
@@ -1751,15 +1754,19 @@ export function getMatchWinnerLoser(
 }
 
 export function getMergedMatches(): MatchItem[] {
+  const swappedSet = new Set(state.swappedHomeAwayMatchIds);
   let list: MatchItem[] = initialMatches.map((m) => {
     const override = state.matchSchedules[m.id];
     const mappedHome = state.drawSlotOverrides[`${m.disciplineId}|${m.home}`] ?? m.home;
     const mappedAway = state.drawSlotOverrides[`${m.disciplineId}|${m.away}`] ?? m.away;
-    const resolved = !isPlaceholderTeamName(mappedHome) && !isPlaceholderTeamName(mappedAway);
+    const isSwapped = swappedSet.has(m.id);
+    const finalHome = isSwapped ? mappedAway : mappedHome;
+    const finalAway = isSwapped ? mappedHome : mappedAway;
+    const resolved = !isPlaceholderTeamName(finalHome) && !isPlaceholderTeamName(finalAway);
     return {
       ...m,
-      home: mappedHome,
-      away: mappedAway,
+      home: finalHome,
+      away: finalAway,
       status: m.status === "locked" ? "locked" : resolved ? "scheduled" : m.status,
       ...(override
         ? {
@@ -1999,6 +2006,81 @@ export function updateMatchJerseys(
     },
   };
   emit();
+}
+
+/** 官方主客场对调（支持任意赛程与录入阶段，已录事件/比分/球衣/首发/弃权同步随队迁移） */
+export function swapMatchHomeAway(
+  matchId: string
+): { ok: boolean; error?: string } {
+  const currentMatch = getMergedMatches().find((m) => m.id === matchId);
+  if (!currentMatch) {
+    return { ok: false, error: "未找到比赛" };
+  }
+  if (
+    currentMatch.status === "locked" ||
+    currentMatch.home === "轮空" ||
+    currentMatch.away === "轮空"
+  ) {
+    return { ok: false, error: "轮空场次无需对调" };
+  }
+  if (state.closedDisciplineIds.includes(currentMatch.disciplineId)) {
+    return { ok: false, error: "该设项已结项，无法修改" };
+  }
+
+  const prev = getMatchExecution(matchId);
+  const drawnSwapped = swapDrawAssignment(matchId);
+  const alreadySwapped = state.swappedHomeAwayMatchIds.includes(matchId);
+  const nextSwappedIds = drawnSwapped
+    ? state.swappedHomeAwayMatchIds
+    : alreadySwapped
+      ? state.swappedHomeAwayMatchIds.filter((id) => id !== matchId)
+      : [...state.swappedHomeAwayMatchIds, matchId];
+
+  const prevHomeJersey = prev.homeJersey ?? "red";
+  const prevAwayJersey = prev.awayJersey ?? "blue";
+  const nextForfeitSide =
+    prev.forfeitSide === "home"
+      ? "away"
+      : prev.forfeitSide === "away"
+        ? "home"
+        : undefined;
+  const nextEvents = prev.events.map((ev) => ({
+    ...ev,
+    team: ev.team === "home" ? ("away" as const) : ("home" as const),
+  }));
+  const time = nowLabel();
+  const nextLogs = [
+    {
+      time,
+      who: "王老师（管理员）",
+      text: `主客对调：${currentMatch.away}（主） vs ${currentMatch.home}（客）`,
+    },
+    ...prev.logs,
+  ];
+
+  state = {
+    ...state,
+    swappedHomeAwayMatchIds: nextSwappedIds,
+    matchRecords: {
+      ...state.matchRecords,
+      [matchId]: {
+        ...prev,
+        homeJersey: prevAwayJersey,
+        awayJersey: prevHomeJersey,
+        homeStarters: prev.awayStarters,
+        awayStarters: prev.homeStarters,
+        homeScore: prev.awayScore,
+        awayScore: prev.homeScore,
+        penaltyHome: prev.penaltyAway,
+        penaltyAway: prev.penaltyHome,
+        forfeitSide: nextForfeitSide,
+        events: nextEvents,
+        logs: nextLogs,
+      },
+    },
+  };
+  emit();
+  return { ok: true };
 }
 
 export function updateMatchStarters(

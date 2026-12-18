@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Select } from "@/components/ui/input";
 import { disciplines, stages, type MatchItem } from "@/lib/data";
 import { commitDraw, useDrawState } from "@/lib/drawStore";
-import { computeKnockoutPodiumSlots, getMergedMatches, usePrototypeState } from "@/lib/prototypeStore";
+import { computeKnockoutPodiumSlots, getMergedMatches, swapMatchHomeAway, usePrototypeState } from "@/lib/prototypeStore";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -40,6 +40,8 @@ function MatchCard({
   adjustMode,
   selectedSlot,
   onPickSlot,
+  canSwapHomeAway,
+  onSwapHomeAway,
 }: {
   m: MatchItem;
   x: number;
@@ -49,6 +51,8 @@ function MatchCard({
   adjustMode?: boolean;
   selectedSlot?: { matchId: string; side: "home" | "away" } | null;
   onPickSlot?: (matchId: string, side: "home" | "away", team: string) => void;
+  canSwapHomeAway?: boolean;
+  onSwapHomeAway?: (matchId: string) => void;
 }) {
   return (
     <div
@@ -60,7 +64,19 @@ function MatchCard({
     >
       <div className="mb-1 flex items-center justify-between gap-1 text-[9.5px] text-muted-foreground">
         <span className="truncate">场{m.code}{m.venue ? ` · ${m.venue}` : ""}</span>
-        <span className="shrink-0 tabular-nums">{m.date ? `${m.date} ${m.time}` : "待排期"}</span>
+        <span className="flex shrink-0 items-center gap-1">
+          <span className="tabular-nums">{m.date ? `${m.date} ${m.time}` : "待排期"}</span>
+          {canSwapHomeAway && !adjustMode && onSwapHomeAway && (
+            <button
+              type="button"
+              title="主客对调"
+              onClick={() => onSwapHomeAway(m.id)}
+              className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <ArrowLeftRight className="h-2.5 w-2.5" />
+            </button>
+          )}
+        </span>
       </div>
       {([
         { side: "home" as const, team: m.home, slotNo: slotNos?.[0] },
@@ -133,9 +149,19 @@ export function BracketPage() {
     }
   }, [paramId]);
 
-  usePrototypeState();
+  const { closedDisciplineIds } = usePrototypeState();
+  const isClosed = closedDisciplineIds.includes(disciplineId);
   const discipline = disciplines.find((d) => d.id === disciplineId);
   const { assignments, drawnStages } = useDrawState();
+
+  const handleSwapMatchHomeAway = (matchId: string) => {
+    const res = swapMatchHomeAway(matchId);
+    if (!res.ok) {
+      toast.warning(res.error ?? "当前场次不可对调");
+      return;
+    }
+    toast.success("已对调主客");
+  };
   const list = getMergedMatches()
     .filter((m) => m.disciplineId === disciplineId)
     .map((m) => ({ ...m, ...(assignments[m.id] ?? {}) }));
@@ -543,6 +569,13 @@ export function BracketPage() {
                           adjustMode={ci === 0 && adjustMode}
                           selectedSlot={selectedSlot}
                           onPickSlot={handlePickSlot}
+                          canSwapHomeAway={
+                            !isClosed &&
+                            m.status !== "locked" &&
+                            m.home !== "轮空" &&
+                            m.away !== "轮空"
+                          }
+                          onSwapHomeAway={handleSwapMatchHomeAway}
                         />
                       );
                     })
@@ -883,6 +916,21 @@ export function BracketPage() {
                                         <Button
                                           size="sm"
                                           variant="ghost"
+                                          disabled={
+                                            isClosed ||
+                                            m.status === "locked" ||
+                                            m.home === "轮空" ||
+                                            m.away === "轮空"
+                                          }
+                                          title="主客对调"
+                                          onClick={() => handleSwapMatchHomeAway(m.id)}
+                                        >
+                                          <ArrowLeftRight className="h-3 w-3" />
+                                          对调
+                                        </Button>
+                                        <Button
+                                          size="sm"
+                                          variant="ghost"
                                           onClick={() => navigate("/football/schedule?view=discipline")}
                                         >
                                           <SlidersHorizontal className="h-3 w-3" />
@@ -1163,6 +1211,21 @@ export function BracketPage() {
                                         <Badge variant={pending ? "warning" : "secondary"}>
                                           {pending ? "待定对阵" : "已落位"}
                                         </Badge>
+                                        <Button
+                                          size="sm"
+                                          variant="ghost"
+                                          disabled={
+                                            isClosed ||
+                                            m.status === "locked" ||
+                                            m.home === "轮空" ||
+                                            m.away === "轮空"
+                                          }
+                                          title="主客对调"
+                                          onClick={() => handleSwapMatchHomeAway(m.id)}
+                                        >
+                                          <ArrowLeftRight className="h-3 w-3" />
+                                          对调
+                                        </Button>
                                         <Button
                                           size="sm"
                                           variant="ghost"

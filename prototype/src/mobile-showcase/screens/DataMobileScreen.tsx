@@ -1164,7 +1164,7 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
           </div>
         )}
 
-        {/* 分栏 2：球员榜（全设项累计 · 射手榜 + 全场 MVP 榜直接平铺，不设二级分栏） */}
+        {/* 分栏 2：球员榜（全设项累计 · 射手榜 + MVP榜直接平铺，不设二级分栏） */}
         {seg === "players" && (
           <div className="space-y-3">
             <div className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]">
@@ -1264,7 +1264,7 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
             <div className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]">
               <div className="flex items-center justify-between border-b border-[var(--m-border-subtle)] px-3 py-2.5">
                 <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
-                  全场 MVP 榜
+                  MVP榜
                 </span>
                 <span className="text-[10.5px] text-[var(--m-fg-muted)]">
                   {derivedStats.rankedMvps.length > 0
@@ -1275,7 +1275,7 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
 
               {derivedStats.rankedMvps.length === 0 ? (
                 <div className="px-4 py-8 text-center text-[12px] text-[var(--m-fg-muted)]">
-                  暂无全场 MVP 记录
+                  暂无 MVP 记录
                 </div>
               ) : (
                 <>

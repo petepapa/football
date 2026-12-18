@@ -617,15 +617,11 @@ function HomeTeamDetailMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                 </div>
               </div>
             </div>
-            <span
-              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                isLocked
-                  ? "bg-[var(--m-brand-soft)] text-[var(--m-brand-text)]"
-                  : "bg-[var(--m-amber-soft)] text-[var(--m-amber-text)]"
-              }`}
-            >
-              {isLocked ? "已锁班" : "审核中"}
-            </span>
+            {!isLocked && (
+              <span className="shrink-0 rounded-full bg-[var(--m-amber-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--m-amber-text)]">
+                审核中
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-1.5 text-[10px]">

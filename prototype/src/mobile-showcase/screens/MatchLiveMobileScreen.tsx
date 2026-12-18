@@ -43,6 +43,7 @@ import {
   resetMatchExecution,
   saveMatchDraft,
   submitMatchResult,
+  swapMatchHomeAway,
   updateMatchJerseys,
   updateMatchStarters,
   usePrototypeState,
@@ -265,7 +266,7 @@ function MobileEventIcon({
 }
 
 export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
-  const { disciplines, entries } = usePrototypeState();
+  const { disciplines, entries, closedDisciplineIds } = usePrototypeState();
   const selectedId = useSelectedMobileMatchId();
   const entryMode = useSelectedMobileMatchEntryMode();
   const allMatches = getMergedMatches().filter((m) => m.status !== "locked");
@@ -321,7 +322,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
     exec?.forfeitScoreMode ?? "default_penalty"
   );
   const [moreSelection, setMoreSelection] = React.useState<
-    "forfeit_home" | "forfeit_away" | "clear" | null
+    "forfeit_home" | "forfeit_away" | "swap_sides" | "clear" | null
   >(null);
   const [clearConfirmOpen, setClearConfirmOpen] = React.useState(false);
   const [homeJersey, setHomeJersey] = React.useState<JerseyColorKey>(exec?.homeJersey ?? "red");
@@ -737,6 +738,14 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
 
   const homeJerseyMeta = getJerseyColor(homeJersey, "red");
   const awayJerseyMeta = getJerseyColor(awayJersey, "blue");
+
+  const canSwapHomeAway = Boolean(
+    match &&
+      match.status !== "locked" &&
+      match.home !== "轮空" &&
+      match.away !== "轮空" &&
+      !closedDisciplineIds.includes(match.disciplineId)
+  );
 
   const getEffectiveOnField = React.useCallback(
     (side: "home" | "away") => {
@@ -3243,7 +3252,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
         </div>
       </MobileBottomSheet>
 
-      {/* 抽屉 5：更多操作（三选项：主队弃权 / 客队弃权 / 清空重录 + 底部确定按钮） */}
+      {/* 抽屉 5：更多操作（主客队弃权 / 主客对调 / 清空重录 + 底部确定按钮） */}
       <MobileBottomSheet
         open={moreSheetOpen}
         onClose={() => {
@@ -3255,13 +3264,13 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
       >
         {match && exec && (
           <div className="space-y-3 text-[12px]">
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() =>
                   setMoreSelection((prev) => (prev === "forfeit_home" ? null : "forfeit_home"))
                 }
-                className={`inline-flex items-center justify-center gap-1 rounded-xl border px-1.5 py-2.5 text-[11px] font-semibold transition-colors ${
+                className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-2.5 text-[11.5px] font-semibold transition-colors ${
                   moreSelection === "forfeit_home"
                     ? "border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] text-[var(--m-amber-text)]"
                     : "border-[var(--m-border)] text-[var(--m-fg)]"
@@ -3279,7 +3288,7 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                 onClick={() =>
                   setMoreSelection((prev) => (prev === "forfeit_away" ? null : "forfeit_away"))
                 }
-                className={`inline-flex items-center justify-center gap-1 rounded-xl border px-1.5 py-2.5 text-[11px] font-semibold transition-colors ${
+                className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-2.5 text-[11.5px] font-semibold transition-colors ${
                   moreSelection === "forfeit_away"
                     ? "border-[var(--m-amber-border)] bg-[var(--m-amber-soft)] text-[var(--m-amber-text)]"
                     : "border-[var(--m-border)] text-[var(--m-fg)]"
@@ -3294,10 +3303,25 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
               </button>
               <button
                 type="button"
+                disabled={!canSwapHomeAway}
+                onClick={() =>
+                  setMoreSelection((prev) => (prev === "swap_sides" ? null : "swap_sides"))
+                }
+                className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-2.5 text-[11.5px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                  moreSelection === "swap_sides"
+                    ? "border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] text-[var(--m-brand-text)]"
+                    : "border-[var(--m-border)] text-[var(--m-fg)]"
+                }`}
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
+                <span>主客对调</span>
+              </button>
+              <button
+                type="button"
                 onClick={() =>
                   setMoreSelection((prev) => (prev === "clear" ? null : "clear"))
                 }
-                className={`inline-flex items-center justify-center gap-1 rounded-xl border px-1.5 py-2.5 text-[11px] font-semibold transition-colors ${
+                className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-2.5 text-[11.5px] font-semibold transition-colors ${
                   moreSelection === "clear"
                     ? "border-rose-500 bg-rose-500/10 text-rose-600 dark:text-rose-400"
                     : "border-[var(--m-border)] text-[var(--m-fg)]"
@@ -3311,6 +3335,12 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
             {moreSelection === null && resultType === "forfeit" && (
               <div className="rounded-xl border border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] px-3 py-2 text-center text-[11px] text-[var(--m-brand-text)]">
                 已取消选中弃权球队，点击「确定」将恢复正常按事件计分（已录数据保留）
+              </div>
+            )}
+
+            {moreSelection === "swap_sides" && (
+              <div className="rounded-xl border border-[var(--m-brand-border)] bg-[var(--m-brand-soft)] px-3 py-2 text-center text-[11px] text-[var(--m-brand-text)]">
+                {match.away}（主） vs {match.home}（客）· 已录数据同步跟随
               </div>
             )}
 
@@ -3329,6 +3359,32 @@ export function MatchLiveMobileScreen({ ctx }: { ctx: MobileScreenContext }) {
                   if (moreSelection === "clear") {
                     setRevokeReason("");
                     setClearConfirmOpen(true);
+                    return;
+                  }
+                  if (moreSelection === "swap_sides") {
+                    const res = swapMatchHomeAway(match.id);
+                    if (!res.ok) {
+                      toast.warning(res.error ?? "当前状态不支持主客对调");
+                      return;
+                    }
+                    setHomeJersey(awayJersey);
+                    setAwayJersey(homeJersey);
+                    setHomeStarters(awayStarters);
+                    setAwayStarters(homeStarters);
+                    setManualHome(manualAway);
+                    setManualAway(manualHome);
+                    setPenaltyHome(penaltyAway);
+                    setPenaltyAway(penaltyHome);
+                    setForfeitSide((prev) => (prev === "home" ? "away" : "home"));
+                    setEvents((prev) =>
+                      prev.map((ev) => ({ ...ev, team: ev.team === "home" ? "away" : "home" }))
+                    );
+                    setHalftimeDraft((prev) => ({ home: prev.away, away: prev.home }));
+                    setEditStartersSide(null);
+                    setQuickUndoToast(null);
+                    setMoreSheetOpen(false);
+                    setMoreSelection(null);
+                    toast.success("已对调主客");
                     return;
                   }
                   if (selectedForfeitSide && draftForfeitEval) {

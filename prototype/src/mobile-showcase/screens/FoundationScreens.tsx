@@ -1620,7 +1620,7 @@ export const foundationScreens: MobileScreenDef[] = [
     shortDesc: "分设项实时计算积分榜、SVG 淘汰对阵树、球员榜（射手/MVP）及攻防纪律统计",
     render: (ctx) => <DataFoundationScreen ctx={ctx} />,
     spec: {
-      goal: "按所选设项的真实赛制阶段，直连 prototypeStore / drawStore 实时展示赛况（循环赛积分榜 / 淘汰赛对阵图）、球员榜（射手榜 + 全场 MVP 榜）、红黄牌停赛预警与球队攻防纪律统计。",
+      goal: "按所选设项的真实赛制阶段，直连 prototypeStore / drawStore 实时展示赛况（循环赛积分榜 / 淘汰赛对阵图）、球员榜（射手榜 + MVP榜）、红黄牌停赛预警与球队攻防纪律统计。",
       pcCounterpart: "数据统计（StatsAwardsPage.tsx）+ 淘汰赛对阵图（BracketPage.tsx）",
       mobileOptimization: [
         "顶部复用「长设项下拉触发 + 底部抽屉」切换 4 个设项，一级分栏固定为「赛况 | 球员榜 | 统计」，多阶段设项在赛况顶部配自适应下划线阶段切换栏，阶段参数说明收敛至底部。",

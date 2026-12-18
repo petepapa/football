@@ -99,6 +99,7 @@ export function FitnessSchedulePage() {
                 style={{
                   backgroundColor: "var(--mp-card-bg)",
                   borderColor: "var(--mp-border-strong)",
+                  color: "var(--mp-text)",
                 }}
               >
                 {tournament.competitionUnits.map((u) => {
@@ -185,7 +186,7 @@ export function FitnessSchedulePage() {
                   >
                     <th className="px-3 py-2.5 font-medium">场序</th>
                     <th className="px-3 py-2.5 font-medium">阶段与轮次</th>
-                    <th className="px-3 py-2.5 font-medium">对阵双方</th>
+                    <th className="px-3 py-2.5 font-medium">测试班级 / 对阵双方</th>
                     <th className="px-3 py-2.5 font-medium">比赛场地</th>
                     <th className="px-3 py-2.5 font-medium">比赛时段</th>
                     <th className="px-3 py-2.5 font-medium">状态 / 操作</th>
@@ -193,6 +194,7 @@ export function FitnessSchedulePage() {
                 </thead>
                 <tbody>
                   {filteredMatches.map((m) => {
+                    const isRanking = m.matchKind === "RANKING_TEST";
                     const homeName = m.homeTeamId
                       ? teamMap.get(m.homeTeamId)?.name ?? m.homeTeamId
                       : m.homePlaceholder ?? "待定";
@@ -209,7 +211,32 @@ export function FitnessSchedulePage() {
                         <td className="px-3 py-2.5 font-mono text-[11.5px]">#{m.matchNo}</td>
                         <td className="px-3 py-2.5">{m.roundLabel}</td>
                         <td className="px-3 py-2.5 font-semibold">
-                          {homeName} <span className="mx-1 font-normal opacity-60">vs</span> {awayName}
+                          {isRanking ? (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className="rounded px-1.5 py-0.5 text-[10.5px] font-medium"
+                                style={{
+                                  backgroundColor: "var(--mp-warning-soft)",
+                                  color: "var(--mp-warning)",
+                                }}
+                              >
+                                全员普测
+                              </span>
+                              <span>{homeName}</span>
+                              <span
+                                className="text-[11.5px] font-normal"
+                                style={{ color: "var(--mp-text-muted)" }}
+                              >
+                                （全员 {m.homeScores.length} 人 · 非对阵）
+                              </span>
+                            </div>
+                          ) : (
+                            <span>
+                              {homeName}{" "}
+                              <span className="mx-1 font-normal opacity-60">vs</span>{" "}
+                              {awayName}
+                            </span>
+                          )}
                         </td>
                         <td className="px-3 py-2.5">
                           <select
@@ -221,6 +248,7 @@ export function FitnessSchedulePage() {
                             style={{
                               backgroundColor: "var(--mp-card-bg)",
                               borderColor: "var(--mp-border)",
+                              color: "var(--mp-text)",
                             }}
                           >
                             <option value="">待分配场地</option>
@@ -241,6 +269,7 @@ export function FitnessSchedulePage() {
                             style={{
                               backgroundColor: "var(--mp-card-bg)",
                               borderColor: "var(--mp-border)",
+                              color: "var(--mp-text)",
                             }}
                           >
                             <option value="">待分配时段</option>
@@ -260,9 +289,12 @@ export function FitnessSchedulePage() {
                                 color: "var(--mp-success)",
                               }}
                             >
-                              已完赛 ({m.homeFinalScore} : {m.awayFinalScore})
+                              {isRanking
+                                ? `已完赛 (均分 ${m.homeFinalScore})`
+                                : `已完赛 (${m.homeFinalScore} : ${m.awayFinalScore})`}
                             </span>
-                          ) : m.homeTeamId && m.awayTeamId ? (
+                          ) : (isRanking && Boolean(m.homeTeamId)) ||
+                            (m.homeTeamId && m.awayTeamId) ? (
                             <button
                               type="button"
                               onClick={() =>
