@@ -5,6 +5,7 @@ import {
   ChevronRight,
   GitBranch,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Trophy,
 } from "lucide-react";
@@ -1389,7 +1390,7 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                     <div className="flex items-center gap-1.5">
                       <ShieldAlert className="h-3.5 w-3.5 text-[var(--m-rose-text)]" />
                       <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
-                        停赛名单与红黄牌
+                        停赛与红黄牌
                       </span>
                     </div>
                     <span className="text-[10px] text-[var(--m-fg-muted)]">
@@ -1498,9 +1499,17 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
             {/* 球队数据榜：三维度联动切列 + 零值列自适应 */}
             <div className="overflow-hidden rounded-xl border border-[var(--m-border)] bg-[var(--m-surface)]">
               <div className="flex items-center justify-between gap-2 border-b border-[var(--m-border-subtle)] px-3 py-2.5">
-                <span className="text-[12.5px] font-semibold text-[var(--m-fg)]">
-                  球队数据榜
-                </span>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="shrink-0 text-[12.5px] font-semibold text-[var(--m-fg)]">
+                    球队数据榜
+                  </span>
+                  {teamSort === "discipline" && teamStats.hasPlayedMatches && (
+                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--m-brand-soft)] px-1.5 py-0.5 text-[9.5px] font-medium text-[var(--m-brand-text)]">
+                      <ShieldCheck className="h-3 w-3 shrink-0" />
+                      <span>零牌文明队</span>
+                    </span>
+                  )}
+                </div>
                 <div className="flex rounded-lg bg-[var(--m-subtle)] p-0.5 text-[10px]">
                   {[
                     { id: "attack" as const, label: "进攻" },
@@ -1697,9 +1706,10 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                                   {t.team}
                                 </span>
                                 {zeroCards && (
-                                  <span className="shrink-0 rounded bg-[var(--m-brand-soft)] px-1 py-0.5 text-[8.5px] font-medium text-[var(--m-brand-text)]">
-                                    零牌文明队
-                                  </span>
+                                  <ShieldCheck
+                                    className="h-3.5 w-3.5 shrink-0 text-[var(--m-brand-text)]"
+                                    aria-label="零牌文明队"
+                                  />
                                 )}
                               </div>
                               <span className="text-center font-mono text-[var(--m-fg-muted)]">

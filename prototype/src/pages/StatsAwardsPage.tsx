@@ -1185,7 +1185,7 @@ export function StatsAwardsPage() {
           <Card className="surface overflow-hidden">
             <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 border-b pb-3">
               <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-[14px]">停赛名单与红黄牌</CardTitle>
+                <CardTitle className="text-[14px]">停赛与红黄牌</CardTitle>
                 <span className="text-[11.5px] text-muted-foreground">
                   累计 {susp.yellowCardThreshold} 黄停 {susp.yellowBanMatches} 场 · 两黄变一红按 1 红计 · 完赛自动核销
                   {susp.resetYellowAcrossStage ? " · 跨阶段清黄不清红" : ""}
