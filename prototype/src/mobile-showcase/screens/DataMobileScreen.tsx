@@ -765,6 +765,9 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
     ? derivedStats.sortedCards
     : derivedStats.sortedCards.slice(0, 5);
   const visibleTeams = expandTeams ? sortedTeams : sortedTeams.slice(0, 6);
+  const hasZeroCardTeam = sortedTeams.some(
+    (t) => t.qualified && t.red === 0 && t.yellow === 0
+  );
   const visibleMvps = expandMvps
     ? derivedStats.rankedMvps
     : derivedStats.rankedMvps.slice(0, 5);
@@ -1503,7 +1506,7 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                   <span className="shrink-0 text-[12.5px] font-semibold text-[var(--m-fg)]">
                     球队数据榜
                   </span>
-                  {teamSort === "discipline" && teamStats.hasPlayedMatches && (
+                  {teamSort === "discipline" && teamStats.hasPlayedMatches && hasZeroCardTeam && (
                     <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--m-brand-soft)] px-1.5 py-0.5 text-[9.5px] font-medium text-[var(--m-brand-text)]">
                       <ShieldCheck className="h-3 w-3 shrink-0" />
                       <span>零牌文明队</span>
@@ -1669,7 +1672,7 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                         }`}
                       >
                         <span>#</span>
-                        <span>球队</span>
+                        <span className={hasZeroCardTeam ? "pl-[18px]" : ""}>球队</span>
                         <span className="text-center">场</span>
                         {teamStats.hasFouls && <span className="text-center">犯规</span>}
                         <span className="whitespace-nowrap text-center font-semibold text-[var(--m-brand-text)]">
@@ -1702,15 +1705,19 @@ export function DataFoundationScreen({ ctx }: { ctx: MobileScreenContext }) {
                                 {t.qualified ? idx + 1 : "-"}
                               </span>
                               <div className="flex min-w-0 items-center gap-1">
+                                {hasZeroCardTeam && (
+                                  <span className="inline-flex w-3.5 shrink-0 items-center justify-center">
+                                    {zeroCards && (
+                                      <ShieldCheck
+                                        className="h-3.5 w-3.5 text-[var(--m-brand-text)]"
+                                        aria-label="零牌文明队"
+                                      />
+                                    )}
+                                  </span>
+                                )}
                                 <span className="truncate font-semibold text-[var(--m-fg)]">
                                   {t.team}
                                 </span>
-                                {zeroCards && (
-                                  <ShieldCheck
-                                    className="h-3.5 w-3.5 shrink-0 text-[var(--m-brand-text)]"
-                                    aria-label="零牌文明队"
-                                  />
-                                )}
                               </div>
                               <span className="text-center font-mono text-[var(--m-fg-muted)]">
                                 {t.played}
